@@ -1,0 +1,96 @@
+import { NextResponse } from "next/server";
+import mongoose from "mongoose";
+import { revalidatePath } from "next/cache";
+import { dbConnect } from "@/lib/mongodb";
+import { Test } from "@/models/Test";
+import { Question } from "@/models/Question";
+import { Attempt } from "@/models/Attempt";
+import { guardAdminApi } from "@/lib/session";
+import { fieldErrors } from "@/lib/validation";
+import { testSchema } from "../route";
+
+export const runtime = "nodejs";
+
+export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/tests/[id]">) {
+  const { response } = await guardAdminApi();
+  if (response) return response;
+
+  const { id } = await ctx.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ error: "Unknown test." }, { status: 404 });
+  }
+
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid request body." }, { status: 400 });
+  }
+
+  const parsed = testSchema.partial().safeParse(raw);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Please check the form.", fields: fieldErrors(parsed.error) },
+      { status: 422 },
+    );
+  }
+
+  try {
+    await dbConnect();
+    const updated = await Test.findByIdAndUpdate(id, { $set: parsed.data }, { new: true });
+    if (!updated) return NextResponse.json({ error: "Unknown test." }, { status: 404 });
+
+    revalidatePath("/", "layout");
+    return NextResponse.json({ ok: true });
+  } catch (error) {
+    console.error("[admin/tests PATCH] failed:", error);
+    return NextResponse.json({ error: "Could not update the test." }, { status: 500 });
+  }
+}
+
+export async function DELETE(_req: Request, ctx: RouteContext<"/api/admin/tests/[id]">) {
+  const { response } = await guardAdminApi();
+  if (response) return response;
+
+  const { id } = await ctx.params;
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    return NextResponse.json({ error: "Unknown test." }, { status: 404 });
+  }
+
+  try {
+    await dbConnect();
+
+    /*
+      If students have attempted this test, deleting it would destroy their
+      score history. Unpublish instead — it disappears from the site but the
+      results stay intact.
+    */
+    const attempts = await Attempt.countDocuments({ testId: id });
+    if (attempts > 0) {
+      await Test.findByIdAndUpdate(id, { $set: { isPublished: false } });
+      revalidatePath("/", "layout");
+      return NextResponse.json({
+        ok: true,
+        unpublishedInstead: true,
+        message: `${attempts} student attempt${attempts === 1 ? " uses" : "s use"} this test, so it was unpublished rather than deleted.`,
+      });
+    }
+
+    const questions = await Question.countDocuments({ testId: id });
+    await Question.deleteMany({ testId: id });
+    const deleted = await Test.findByIdAndDelete(id);
+    if (!deleted) return NextResponse.json({ error: "Unknown test." }, { status: 404 });
+
+    revalidatePath("/", "layout");
+    return NextResponse.json({
+      ok: true,
+      message:
+        questions > 0
+          ? `Test deleted, along with its ${questions} question${questions === 1 ? "" : "s"}.`
+          : "Test deleted.",
+    });
+  } catch (error) {
+    console.error("[admin/tests DELETE] failed:", error);
+    return NextResponse.json({ error: "Could not delete the test." }, { status: 500 });
+  }
+}
