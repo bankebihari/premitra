@@ -9,6 +9,11 @@
 [build.environment]
   # Mongoose and the Next 16 build both expect a current Node.
   NODE_VERSION = "22"
+  # Netlify greps every env var value against the repo. .env.example and
+  # PLAN.md exist to document placeholder values (http://localhost:3000,
+  # test@example.com), so they collide with real vars and fail the build as
+  # false positives. Scanning stays on everywhere else, including src/.
+  SECRETS_SCAN_OMIT_PATHS = ".env.example,PLAN.md"
 
 # Required env vars, set in the Netlify UI (never committed here):
 #   MONGODB_URI        Atlas connection string, must end in /mcq-quiz

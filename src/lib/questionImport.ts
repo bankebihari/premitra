@@ -1,5 +1,6 @@
 import Papa from "papaparse";
 import ExcelJS from "exceljs";
+import { parseQuestionsFromPdf } from "@/lib/pdfQuestions";
 import { subjects } from "@/content/syllabus";
 
 export type ParsedQuestion = {
@@ -241,10 +242,34 @@ export async function parseQuestionFile(
       return collect(rows);
     }
 
-    return { fatal: "Upload a .csv or .xlsx file." };
+    if (name.endsWith(".pdf")) {
+      const extracted = await parseQuestionsFromPdf(buffer);
+      if (extracted.fatal) return { fatal: extracted.fatal };
+
+      const result = collect(extracted.rows);
+      if ("fatal" in result) return result;
+
+      /*
+        A paper whose answers live in a separate key (or behind a QR code)
+        extracts cleanly but scores nothing. Say so plainly, rather than
+        letting every row fail validation with an opaque per-row message.
+      */
+      if (extracted.answersFound === 0) {
+        return {
+          fatal:
+            `Read ${extracted.questionsFound} question(s) from that PDF, but it `+
+            "contains no answer key, so none of them can be scored. Add an "+
+            "\"Ans. (b)\" line under each question, or an \"Answer key\" section "+
+            "at the end, or use the CSV template and fill in the correct column.",
+        };
+      }
+      return result;
+    }
+
+    return { fatal: "Upload a .csv, .xlsx or .pdf file." };
   } catch (error) {
     console.error("[questionImport] parse failed:", error);
-    return { fatal: "Could not read that file. Check it is a valid CSV or Excel file." };
+    return { fatal: "Could not read that file. Check it is a valid CSV, Excel or PDF file." };
   }
 }
 

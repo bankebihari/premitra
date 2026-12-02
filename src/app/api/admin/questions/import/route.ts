@@ -51,7 +51,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Choose a test first." }, { status: 400 });
   }
   if (!(file instanceof File) || file.size === 0) {
-    return NextResponse.json({ error: "Attach a CSV or Excel file." }, { status: 400 });
+    return NextResponse.json({ error: "Attach a CSV, Excel or PDF file." }, { status: 400 });
   }
   if (file.size > MAX_BYTES) {
     return NextResponse.json({ error: "File must be 5 MB or smaller." }, { status: 413 });

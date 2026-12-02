@@ -139,7 +139,7 @@ export function ImportDialog({
                   ref={inputRef}
                   id="importFile"
                   type="file"
-                  accept=".csv,.xlsx,.xlsm,.txt"
+                  accept=".csv,.xlsx,.xlsm,.txt,.pdf"
                   className="sr-only"
                   onChange={(e) => pickFile(e.target.files?.[0] ?? null)}
                 />
@@ -173,9 +173,9 @@ export function ImportDialog({
                   >
                     <FileUp className="size-5 text-ink-400" />
                     <span className="text-sm font-semibold text-ink-700">
-                      Choose a CSV or Excel file
+                      Choose a CSV, Excel or PDF file
                     </span>
-                    <span className="text-xs text-ink-400">.csv or .xlsx · up to 5 MB</span>
+                    <span className="text-xs text-ink-400">.csv, .xlsx or .pdf · up to 5 MB</span>
                   </label>
                 )}
               </div>
