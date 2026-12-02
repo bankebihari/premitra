@@ -1,0 +1,17 @@
+# Netlify build settings for this Next.js app.
+# The Next.js runtime is detected automatically and installed by Netlify;
+# it turns the server-rendered routes and /api handlers into functions.
+
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  # Mongoose and the Next 16 build both expect a current Node.
+  NODE_VERSION = "22"
+
+# Required env vars, set in the Netlify UI (never committed here):
+#   MONGODB_URI        Atlas connection string, must end in /mcq-quiz
+#   AUTH_SECRET        openssl rand -base64 32
+#   AUTH_URL           https://<your-site>.netlify.app
+#   AUTH_TRUST_HOST    true

@@ -36,6 +36,9 @@ yarn-error.log*
 # vercel
 .vercel
 
+# netlify (CLI state, linked-site id, local function build)
+.netlify
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
@@ -45,3 +48,6 @@ next-env.d.ts
 
 # ...but the placeholder example SHOULD be committed
 !.env.example
+
+# Claude Code local settings (per-machine permission grants)
+.claude/settings.local.json

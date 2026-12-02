@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "eslint",
     "seed": "tsx --env-file=.env.local scripts/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "reset-admin": "tsx --env-file=.env.local scripts/reset-admin-password.ts"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
