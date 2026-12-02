@@ -9,7 +9,8 @@ export type ParsedQuestion = {
   textHi: string;
   options: string[];
   optionsHi: string[];
-  correctIndex: number;
+  /** null when the source carried no answer key; an admin marks it later. */
+  correctIndex: number | null;
   explanation: string;
   subject: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
@@ -21,6 +22,8 @@ export type ParseResult = {
   questions: ParsedQuestion[];
   errors: RowError[];
   totalRows: number;
+  /** How many parsed questions still need an answer marked. */
+  needsAnswer: number;
 };
 
 export const TEMPLATE_HEADERS = [
@@ -117,7 +120,11 @@ function parseDifficulty(value: string): "EASY" | "MEDIUM" | "HARD" {
   return "MEDIUM";
 }
 
-function buildQuestion(mapped: Record<string, string>, rowNumber: number) {
+function buildQuestion(
+  mapped: Record<string, string>,
+  rowNumber: number,
+  allowMissingAnswer = false,
+) {
   const errors: string[] = [];
 
   const text = mapped.question ?? "";
@@ -129,10 +136,18 @@ function buildQuestion(mapped: Record<string, string>, rowNumber: number) {
 
   if (options.length < 2) errors.push("Needs at least 2 options");
 
-  const correctIndex = parseCorrect(mapped.correct ?? "", options.length);
-  if (correctIndex === null) {
+  const rawCorrect = (mapped.correct ?? "").trim();
+  const correctIndex = parseCorrect(rawCorrect, options.length);
+
+  /*
+    A blank answer is tolerated only for sources that genuinely have none,
+    such as a question paper whose key is published separately. A value that
+    was supplied but matches no option is always an error: importing that as
+    "unanswered" would bury a real mistake in the spreadsheet.
+  */
+  if (correctIndex === null && !(allowMissingAnswer && rawCorrect === "")) {
     errors.push(
-      `Correct answer "${mapped.correct ?? ""}" is not one of the ${options.length} options (use 1-4 or A-D)`,
+      `Correct answer "${rawCorrect}" is not one of the ${options.length} options (use 1-4 or A-D)`,
     );
   }
 
@@ -157,7 +172,7 @@ function buildQuestion(mapped: Record<string, string>, rowNumber: number) {
     textHi: mapped.textHi ?? "",
     options,
     optionsHi: [],
-    correctIndex: correctIndex!,
+    correctIndex,
     explanation: mapped.explanation ?? "",
     subject,
     difficulty: parseDifficulty(mapped.difficulty ?? ""),
@@ -166,7 +181,10 @@ function buildQuestion(mapped: Record<string, string>, rowNumber: number) {
   return { question, errors: [] as RowError[] };
 }
 
-function collect(rows: Record<string, unknown>[]): ParseResult {
+function collect(
+  rows: Record<string, unknown>[],
+  allowMissingAnswer = false,
+): ParseResult {
   const questions: ParsedQuestion[] = [];
   const errors: RowError[] = [];
 
@@ -179,12 +197,21 @@ function collect(rows: Record<string, unknown>[]): ParseResult {
     // trailing empty rows are extremely common in exported spreadsheets.
     if (Object.values(mapped).every((v) => !v)) return;
 
-    const { question, errors: rowErrors } = buildQuestion(mapped, rowNumber);
+    const { question, errors: rowErrors } = buildQuestion(
+      mapped,
+      rowNumber,
+      allowMissingAnswer,
+    );
     if (question) questions.push(question);
     errors.push(...rowErrors);
   });
 
-  return { questions, errors, totalRows: questions.length + errors.length };
+  return {
+    questions,
+    errors,
+    totalRows: questions.length + errors.length,
+    needsAnswer: questions.filter((q) => q.correctIndex === null).length,
+  };
 }
 
 export async function parseQuestionFile(
@@ -246,23 +273,14 @@ export async function parseQuestionFile(
       const extracted = await parseQuestionsFromPdf(buffer);
       if (extracted.fatal) return { fatal: extracted.fatal };
 
-      const result = collect(extracted.rows);
+      const result = collect(extracted.rows, true);
       if ("fatal" in result) return result;
 
       /*
         A paper whose answers live in a separate key (or behind a QR code)
-        extracts cleanly but scores nothing. Say so plainly, rather than
-        letting every row fail validation with an opaque per-row message.
+        still imports: the questions arrive as drafts and an admin marks the
+        answers afterwards. The test stays unpublishable until they do.
       */
-      if (extracted.answersFound === 0) {
-        return {
-          fatal:
-            `Read ${extracted.questionsFound} question(s) from that PDF, but it `+
-            "contains no answer key, so none of them can be scored. Add an "+
-            "\"Ans. (b)\" line under each question, or an \"Answer key\" section "+
-            "at the end, or use the CSV template and fill in the correct column.",
-        };
-      }
       return result;
     }
 

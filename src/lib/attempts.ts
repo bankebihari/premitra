@@ -7,7 +7,15 @@ import { getAccessState } from "@/lib/access";
 
 export type TestGate =
   | { ok: true; test: NonNullable<Awaited<ReturnType<typeof loadTest>>> }
-  | { ok: false; reason: "NOT_FOUND" | "LOCKED" | "EMPTY" };
+  | { ok: false; reason: "NOT_FOUND" | "LOCKED" | "EMPTY" | "UNANSWERED" };
+
+/** Questions in this test that nobody has marked a correct option for. */
+export async function countUnansweredQuestions(testId: string) {
+  return Question.countDocuments({
+    testId,
+    $or: [{ correctIndex: null }, { correctIndex: { $exists: false } }],
+  });
+}
 
 async function loadTest(testId: string) {
   if (!mongoose.Types.ObjectId.isValid(testId)) return null;
@@ -29,6 +37,16 @@ export async function gateTest(
 
   if (!test || !test.isPublished) return { ok: false, reason: "NOT_FOUND" };
   if (test.questionCount === 0) return { ok: false, reason: "EMPTY" };
+
+  /*
+    Questions imported from a paper with no answer key sit here with a null
+    correctIndex. Serving them would mark the student wrong whatever they
+    pick, so the whole test is withheld until every answer is set. Checked
+    here rather than only at publish time, because a question can be added
+    to an already-published test.
+  */
+  const unmarked = await countUnansweredQuestions(testId);
+  if (unmarked > 0) return { ok: false, reason: "UNANSWERED" };
 
   if (role === "ADMIN" || test.isFree) return { ok: true, test };
 

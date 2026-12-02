@@ -15,14 +15,20 @@ const QuestionSchema = new Schema(
       },
     },
     optionsHi: { type: [String], default: [] },
+    /*
+      null means "imported but nobody has marked the answer yet". Such a
+      question is a draft: it is never served in an attempt, and its test
+      cannot be published until every question here has a real index.
+    */
     correctIndex: {
       type: Number,
-      required: true,
+      default: null,
       min: 0,
       // A correctIndex past the end of `options` would silently mark every
       // attempt wrong, so reject it at write time.
       validate: {
-        validator(this: { options?: string[] }, value: number) {
+        validator(this: { options?: string[] }, value: number | null) {
+          if (value === null || value === undefined) return true;
           return !Array.isArray(this.options) || value < this.options.length;
         },
         message: "correctIndex must point at one of the provided options.",

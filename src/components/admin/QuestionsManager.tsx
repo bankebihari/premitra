@@ -1,7 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Check, FileUp, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+  AlertTriangle,
+  Check,
+  FileUp,
+  Loader2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Banner, Select, TextArea, TextInput } from "./FormControls";
@@ -20,7 +29,8 @@ type QuestionRow = {
   id: string;
   text: string;
   options: string[];
-  correctIndex: number;
+  /** null when imported from a paper with no answer key. */
+  correctIndex: number | null;
   explanation: string;
   subject: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
@@ -30,7 +40,12 @@ type Draft = {
   id?: string;
   text: string;
   options: string[];
-  correctIndex: number;
+  /*
+    null while nobody has chosen. A new question starts null rather than 0 so
+    that opening an imported question and saving it cannot silently stamp
+    option A as the correct answer.
+  */
+  correctIndex: number | null;
   explanation: string;
   subject: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
@@ -39,7 +54,7 @@ type Draft = {
 const blankDraft: Draft = {
   text: "",
   options: ["", "", "", ""],
-  correctIndex: 0,
+  correctIndex: null,
   explanation: "",
   subject: "",
   difficulty: "MEDIUM",
@@ -59,6 +74,7 @@ export function QuestionsManager() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [importing, setImporting] = useState(false);
+  const [marking, setMarking] = useState<string | null>(null);
 
   const loadTests = useCallback(async () => {
     try {
@@ -98,6 +114,34 @@ export function QuestionsManager() {
   }, [loadQuestions]);
 
   const selectedTest = tests.find((t) => t.id === testId);
+
+  /*
+    Marking from the list matters because a PDF import can land dozens of
+    questions at once; opening the full editor for each one would make the
+    job unreasonable.
+  */
+  async function markAnswer(q: QuestionRow, index: number) {
+    setMarking(q.id);
+    setError(null);
+    try {
+      const res = await fetch(`/api/admin/questions/${q.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ correctIndex: index }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        setError(body.error ?? "Could not save that answer.");
+        return;
+      }
+      // Update in place so the list does not jump while working down it.
+      setQuestions((prev) =>
+        prev.map((row) => (row.id === q.id ? { ...row, correctIndex: index } : row)),
+      );
+    } finally {
+      setMarking(null);
+    }
+  }
 
   async function remove(q: QuestionRow) {
     if (!window.confirm("Delete this question?")) return;
@@ -214,25 +258,55 @@ export function QuestionsManager() {
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-ink-900">{q.text}</p>
 
+                  {q.correctIndex === null && (
+                    <p className="mt-2 flex items-center gap-1.5 text-sm font-semibold text-amber-700">
+                      <AlertTriangle className="size-4 shrink-0" />
+                      No correct answer yet — tick the right option below.
+                    </p>
+                  )}
+
                   <ul className="mt-3 grid gap-1.5 sm:grid-cols-2">
-                    {q.options.map((opt, oi) => (
-                      <li
-                        key={oi}
-                        className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm ${
-                          oi === q.correctIndex
-                            ? "bg-emerald-50 font-semibold text-emerald-800"
-                            : "text-ink-600"
-                        }`}
-                      >
-                        <span className="shrink-0 font-bold">
-                          {String.fromCharCode(65 + oi)}.
-                        </span>
-                        <span>{opt}</span>
-                        {oi === q.correctIndex && (
-                          <Check className="ml-auto mt-0.5 size-3.5 shrink-0" />
-                        )}
-                      </li>
-                    ))}
+                    {q.options.map((opt, oi) => {
+                      const isCorrect = oi === q.correctIndex;
+                      const unmarked = q.correctIndex === null;
+                      const body = (
+                        <>
+                          <span className="shrink-0 font-bold">
+                            {String.fromCharCode(65 + oi)}.
+                          </span>
+                          <span className="text-left">{opt}</span>
+                          {isCorrect && (
+                            <Check className="ml-auto mt-0.5 size-3.5 shrink-0" />
+                          )}
+                        </>
+                      );
+
+                      return (
+                        <li key={oi}>
+                          {unmarked ? (
+                            <button
+                              type="button"
+                              disabled={marking === q.id}
+                              onClick={() => markAnswer(q, oi)}
+                              aria-label={`Mark option ${String.fromCharCode(65 + oi)} as correct`}
+                              className="flex w-full items-start gap-2 rounded-lg border border-dashed border-amber-300 bg-amber-50/60 px-2.5 py-1.5 text-sm text-ink-700 transition-colors hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
+                            >
+                              {body}
+                            </button>
+                          ) : (
+                            <div
+                              className={`flex items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm ${
+                                isCorrect
+                                  ? "bg-emerald-50 font-semibold text-emerald-800"
+                                  : "text-ink-600"
+                              }`}
+                            >
+                              {body}
+                            </div>
+                          )}
+                        </li>
+                      );
+                    })}
                   </ul>
 
                   {q.explanation && (
@@ -344,6 +418,11 @@ function QuestionDialog({
     setFields({});
 
     const options = form.options.map((o) => o.trim()).filter(Boolean);
+    if (form.correctIndex === null) {
+      setError("Choose which option is the correct answer.");
+      setSaving(false);
+      return;
+    }
     if (form.correctIndex >= options.length) {
       setError("The correct answer must be one of the options you filled in.");
       setSaving(false);

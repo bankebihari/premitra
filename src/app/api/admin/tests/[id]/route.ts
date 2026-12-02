@@ -3,6 +3,7 @@ import mongoose from "mongoose";
 import { revalidatePath } from "next/cache";
 import { dbConnect } from "@/lib/mongodb";
 import { Test } from "@/models/Test";
+import { countUnansweredQuestions } from "@/lib/attempts";
 import { Question } from "@/models/Question";
 import { Attempt } from "@/models/Attempt";
 import { guardAdminApi } from "@/lib/session";
@@ -37,6 +38,29 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/test
 
   try {
     await dbConnect();
+
+    /*
+      Questions imported from a paper with no answer key have a null
+      correctIndex. Publishing with any of those still unmarked would put a
+      test in front of students that cannot be scored, so it is refused here
+      with a count of what is left to do.
+    */
+    if (parsed.data.isPublished === true) {
+      const unmarked = await countUnansweredQuestions(id);
+      if (unmarked > 0) {
+        return NextResponse.json(
+          {
+            error:
+              `${unmarked} question${unmarked === 1 ? "" : "s"} in this test ` +
+              `still ${unmarked === 1 ? "has" : "have"} no correct answer marked. ` +
+              "Mark them before publishing.",
+            unansweredCount: unmarked,
+          },
+          { status: 422 },
+        );
+      }
+    }
+
     const updated = await Test.findByIdAndUpdate(id, { $set: parsed.data }, { new: true });
     if (!updated) return NextResponse.json({ error: "Unknown test." }, { status: 404 });
 

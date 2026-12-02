@@ -40,8 +40,12 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/ques
     const options = parsed.data.options ?? existing.options;
     const correctIndex = parsed.data.correctIndex ?? existing.correctIndex;
 
-    // Shrinking the option list can strand correctIndex past the end.
-    if (correctIndex >= options.length) {
+    /*
+      Shrinking the option list can strand correctIndex past the end. A null
+      index is a question imported without an answer key and is left alone
+      here: it is marked later, and its test cannot be published until it is.
+    */
+    if (correctIndex !== null && correctIndex !== undefined && correctIndex >= options.length) {
       return NextResponse.json(
         {
           error: "The correct answer must be one of the options.",

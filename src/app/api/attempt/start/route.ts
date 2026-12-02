@@ -10,6 +10,7 @@ const GATE_MESSAGES = {
   NOT_FOUND: "That test is not available.",
   LOCKED: "Subscribe to unlock this test.",
   EMPTY: "This test has no questions yet.",
+  UNANSWERED: "This test is still being prepared. Please try again shortly.",
 } as const;
 
 export async function POST(request: Request) {

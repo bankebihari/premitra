@@ -68,6 +68,7 @@ export async function POST(request: Request) {
       mode: "preview",
       totalRows: parsed.totalRows,
       validCount: parsed.questions.length,
+      needsAnswer: parsed.needsAnswer,
       errorCount: parsed.errors.length,
       // Enough to eyeball the column mapping without shipping the whole file back.
       sample: parsed.questions.slice(0, 5),
@@ -121,6 +122,7 @@ export async function POST(request: Request) {
       mode: "commit",
       imported: docs.length,
       skipped: parsed.errors.length,
+      needsAnswer: parsed.needsAnswer,
       questionCount: count,
     });
   } catch (error) {
