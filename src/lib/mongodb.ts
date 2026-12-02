@@ -1,9 +1,21 @@
 import mongoose from "mongoose";
 
-const MONGODB_URI = process.env.MONGODB_URI;
-
-if (!MONGODB_URI) {
-  throw new Error("MONGODB_URI is not set. Add it to .env.local.");
+/*
+  The URI is read lazily, inside the connect call. This used to throw at
+  module scope, which broke `next build`: the build imports every route
+  module to collect its configuration, so any build without MONGODB_URI in
+  the environment failed on the first API route it touched. Only the
+  connection genuinely needs the value, so the check belongs there.
+*/
+function requireMongoUri(): string {
+  const uri = process.env.MONGODB_URI;
+  if (!uri) {
+    throw new Error(
+      "MONGODB_URI is not set. Add it to .env.local locally, or to the " +
+        "host environment variables when deployed.",
+    );
+  }
+  return uri;
 }
 
 /**
@@ -28,7 +40,7 @@ export async function dbConnect() {
   if (cached.conn) return cached.conn;
 
   if (!cached.promise) {
-    cached.promise = mongoose.connect(MONGODB_URI!, {
+    cached.promise = mongoose.connect(requireMongoUri(), {
       bufferCommands: false,
       // Kept short on purpose: when Atlas is unreachable the user is sitting in
       // front of a spinner, and a fast clear failure beats a long vague one.
