@@ -18,23 +18,39 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { coreFeatures } from "@/content/features";
-import { seriesList } from "@/content/series";
+import { getPublishedSeries } from "@/lib/series";
 import { scoredSubjects, syllabusMeta } from "@/content/syllabus";
 import { subscribeSteps } from "@/content/plans";
 import { getPlans } from "@/lib/plans";
 import { landingFaq } from "@/content/faq";
 import { testimonials } from "@/content/testimonials";
 
-// Keeps the landing page's prices in step with /pricing and the database.
-export const revalidate = 300;
+/*
+  Read live rather than on a revalidation window. Prices and the featured
+  series both come from the database, and a series published a minute ago
+  has to be on the front page now.
+*/
+export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  const [seriesList, plans] = await Promise.all([getPublishedSeries(), getPlans()]);
+
+  // The front page features the first published series, if there is one.
   const series = seriesList[0];
-  const plans = await getPlans();
+  const practiceMinutes = series
+    ? series.sections.reduce(
+        (n, sec) => n + sec.tests.reduce((m, t) => m + t.minutes, 0),
+        0,
+      )
+    : 0;
 
   return (
     <>
-      <Hero />
+      <Hero
+        freeTestCount={series?.freeTests ?? 0}
+        seriesHref={series ? `/series/${series.slug}` : "/series"}
+        seriesTitle={series?.title}
+      />
 
       {/* ---------- Featured series ---------- */}
       <Section>
@@ -42,9 +58,28 @@ export default async function HomePage() {
           <SectionHeading
             eyebrow="The series"
             title="One exam. One complete preparation path."
-            description="We have deliberately built one series properly instead of ten badly. Everything you need for the Computer Teacher recruitment paper sits in four ordered stages."
+            description={
+              series
+                ? `Everything in this series sits in ${series.sections.length} ordered stage${series.sections.length === 1 ? "" : "s"}, heaviest topic first.`
+                : "Series are published from the admin panel and appear here the moment they go live."
+            }
           />
 
+          {!series ? (
+            <div className="mt-14 rounded-3xl border border-dashed border-ink-300 bg-white p-12 text-center">
+              <p className="font-display text-lg font-bold text-ink-800">
+                No series published yet
+              </p>
+              <p className="mx-auto mt-2 max-w-md text-[15px] leading-relaxed text-ink-500">
+                Create a free account now and you will be ready the day the
+                first series opens.
+              </p>
+              <ButtonLink href="/register" size="lg" className="mt-6">
+                Create a free account
+                <ArrowRight className="size-4" />
+              </ButtonLink>
+            </div>
+          ) : (
           <div className="mt-14 grid gap-6 lg:grid-cols-[1.15fr_1fr]">
             {/* Series overview card */}
             <div className="flex flex-col rounded-3xl border border-ink-200 bg-white p-8 shadow-soft">
@@ -65,9 +100,13 @@ export default async function HomePage() {
 
               <div className="mt-7 grid grid-cols-3 gap-3">
                 {[
-                  { icon: FileQuestion, value: `${series.totalQuestions}+`, label: "Questions" },
+                  { icon: FileQuestion, value: series.totalQuestions, label: "Questions" },
                   { icon: BookOpen, value: series.totalTests, label: "Tests" },
-                  { icon: Clock, value: "45+ hrs", label: "Of practice" },
+                  {
+                    icon: Clock,
+                    value: `${Math.round(practiceMinutes / 60)} hrs`,
+                    label: "Of practice",
+                  },
                 ].map((m) => (
                   <div key={m.label} className="rounded-2xl bg-ink-50 p-4 text-center">
                     <m.icon className="mx-auto size-5 text-brand-600" />
@@ -108,7 +147,7 @@ export default async function HomePage() {
                   <div className="min-w-0 flex-1">
                     <p className="font-semibold text-ink-900">{section.name}</p>
                     <p className="mt-0.5 text-sm text-ink-500">
-                      {section.tests.length} tests ·{" "}
+                      {section.tests.length} test{section.tests.length === 1 ? "" : "s"} ·{" "}
                       {section.tests.reduce((n, t) => n + t.questions, 0)} questions
                     </p>
                   </div>
@@ -121,6 +160,7 @@ export default async function HomePage() {
               ))}
             </ol>
           </div>
+          )}
         </Container>
       </Section>
 

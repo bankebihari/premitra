@@ -4,7 +4,8 @@ import { Container } from "@/components/ui/Container";
 import { site, whatsappLink } from "@/content/site";
 
 export function CtaBand({
-  title = "Start with three free tests. Decide after that.",
+  // No count here: how many tests are free depends on what is published.
+  title = "Create your account first. Decide on a plan after that.",
   description = "Create an account in under a minute. No card, no auto-renewal, nothing charged until you choose a plan and pay us directly.",
 }: {
   title?: string;

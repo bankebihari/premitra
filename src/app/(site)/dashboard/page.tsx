@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { requireUser } from "@/lib/session";
 import { getAccessState } from "@/lib/access";
-import { seriesList } from "@/content/series";
+import { getPublishedSeries } from "@/lib/series";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -13,7 +13,18 @@ export const dynamic = "force-dynamic";
 export default async function DashboardPage() {
   const user = await requireUser();
   const access = await getAccessState(user.id);
-  const series = seriesList[0];
+
+  /*
+    Every published series, not a hardcoded one. The figures below are what
+    a subscription actually unlocks, so they have to be counted from the
+    tests that exist.
+  */
+  const seriesList = await getPublishedSeries();
+  const totalTests = seriesList.reduce((n, s) => n + s.totalTests, 0);
+  const freeTests = seriesList.flatMap((s) =>
+    s.sections.flatMap((sec) => sec.tests.filter((t) => t.free)),
+  );
+  const paidTests = totalTests - freeTests.length;
 
   return (
     <Container className="py-12 sm:py-16">
@@ -44,10 +55,10 @@ export default async function DashboardPage() {
             </h2>
             <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-ink-500">
               {access.subscription
-                ? `${access.subscription.planName} is active. All ${series.totalTests} tests are unlocked until ${access.subscription.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
+                ? `${access.subscription.planName} is active. All ${totalTests} test${totalTests === 1 ? "" : "s"} are unlocked until ${access.subscription.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
                 : access.pendingRequest
                   ? `We have your payment request for ${access.pendingRequest.planName}. Your tests unlock as soon as we verify it.`
-                  : `You are on a free account. Three tests are open to you now; the remaining ${series.totalTests - 3} unlock once a plan is approved.`}
+                  : `You are on a free account. ${freeTests.length} test${freeTests.length === 1 ? "" : "s"} ${freeTests.length === 1 ? "is" : "are"} open to you now; the remaining ${paidTests} unlock once a plan is approved.`}
             </p>
           </div>
           <ButtonLink
@@ -65,11 +76,14 @@ export default async function DashboardPage() {
         <h2 className="font-display text-lg font-bold text-ink-900">
           Free tests available to you
         </h2>
-        <ul className="mt-4 divide-y divide-ink-200 overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-soft">
-          {series.sections
-            .flatMap((s) => s.tests.filter((t) => t.free))
-            .map((test) => (
-              <li key={test.title} className="flex flex-wrap items-center gap-4 px-6 py-4">
+        {freeTests.length === 0 ? (
+          <p className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-8 text-center text-sm text-ink-500">
+            No free tests are published at the moment.
+          </p>
+        ) : (
+          <ul className="mt-4 divide-y divide-ink-200 overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-soft">
+            {freeTests.map((test) => (
+              <li key={test.id} className="flex flex-wrap items-center gap-4 px-6 py-4">
                 <BookOpen className="size-5 shrink-0 text-brand-600" />
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-ink-900">{test.title}</p>
@@ -81,7 +95,8 @@ export default async function DashboardPage() {
                 <Badge tone="accent">Free</Badge>
               </li>
             ))}
-        </ul>
+          </ul>
+        )}
 
         {/*
           Honest about state: the quiz engine is Phase 5, so there is nothing to
@@ -102,7 +117,7 @@ export default async function DashboardPage() {
             your first test.
           </p>
           <Link
-            href="/series/bpsc-tre-computer-science"
+            href="/series"
             className="mt-4 inline-block text-sm font-semibold text-brand-700 underline underline-offset-4"
           >
             Browse the series

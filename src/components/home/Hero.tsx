@@ -3,12 +3,6 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
 import { site, trustStats } from "@/content/site";
-import { seriesList } from "@/content/series";
-
-const freeTestCount = seriesList[0].sections.reduce(
-  (n, section) => n + section.tests.filter((t) => t.free).length,
-  0,
-);
 
 /*
   Light hero in the idiom of the big Indian exam-prep sites: pale tint, dark
@@ -18,13 +12,32 @@ const freeTestCount = seriesList[0].sections.reduce(
 */
 const journey = ["Learn", "Practice", "Improve", "Succeed"];
 
-const assurances = [
-  `${freeTestCount} tests free forever`,
-  "No card required",
-  "No negative marking, like the real paper",
-];
+type HeroProps = {
+  /** Title of the featured series, when one is published. */
+  seriesTitle?: string;
+  /** Free tests actually published right now; 0 when there are none. */
+  freeTestCount?: number;
+  /** Where the secondary button goes — a real series, or the index. */
+  seriesHref?: string;
+};
 
-export function Hero() {
+/*
+  The counts come from the database through the page, never from bundled
+  content, so the hero cannot advertise tests that are not published.
+*/
+export function Hero({
+  freeTestCount = 0,
+  seriesHref = "/series",
+  seriesTitle,
+}: HeroProps) {
+  const assurances = [
+    freeTestCount > 0
+      ? `${freeTestCount} test${freeTestCount === 1 ? "" : "s"} free forever`
+      : "Free account, no card required",
+    "No card required",
+    "No negative marking, like the real paper",
+  ];
+
   return (
     <section className="relative overflow-hidden bg-gradient-to-b from-white via-brand-50 to-ink-50">
 
@@ -34,7 +47,7 @@ export function Hero() {
           <div>
             <Badge tone="brand">
               <span className="size-1.5 rounded-full bg-emerald-500" />
-              Now open — BPSC TRE 4.0 Computer Science
+              {seriesTitle ? `Now open — ${seriesTitle}` : "Register now — series opening soon"}
             </Badge>
 
             <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-ink-900 text-balance sm:text-5xl lg:text-6xl">
@@ -60,11 +73,13 @@ export function Hero() {
 
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
               <ButtonLink href="/register" variant="primary" size="lg">
-                Start with {freeTestCount} free tests
+                {freeTestCount > 0
+                  ? `Start with ${freeTestCount} free test${freeTestCount === 1 ? "" : "s"}`
+                  : "Create a free account"}
                 <ArrowRight className="size-4" />
               </ButtonLink>
               <ButtonLink
-                href="/series/bpsc-tre-computer-science"
+                href={seriesHref}
                 variant="white"
                 size="lg"
                 className="border border-ink-200"

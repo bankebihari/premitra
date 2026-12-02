@@ -21,7 +21,7 @@ import {
   preparationStrategy,
 } from "@/content/exam";
 import { subjects, syllabusMeta, trendInsights } from "@/content/syllabus";
-import { seriesList } from "@/content/series";
+import { getPublishedSeries } from "@/lib/series";
 
 export const metadata: Metadata = {
   title: "BPSC TRE 4.0 Exam Pattern & Previous Year Analysis",
@@ -41,8 +41,16 @@ const trendIcon = {
   steady: { Icon: Minus, className: "bg-ink-100 text-ink-600 ring-ink-200" },
 };
 
-export default function ExamPatternPage() {
-  const seriesSlug = seriesList[0].slug;
+/*
+  The call to action points at a real published series, so this page reads
+  the database per request rather than being prerendered against whatever
+  existed at build time.
+*/
+export const dynamic = "force-dynamic";
+
+export default async function ExamPatternPage() {
+  const published = await getPublishedSeries();
+  const seriesHref = published[0] ? `/series/${published[0].slug}` : "/series";
   // Only subjects that appeared in at least one analysed paper.
   const comparisonRows = subjects.filter(
     (s) => s.tre1 !== null || s.tre2 !== null || s.tre3 !== null,
@@ -342,7 +350,7 @@ export default function ExamPatternPage() {
           </ol>
 
           <div className="mt-10 text-center">
-            <ButtonLink href={`/series/${seriesSlug}`} size="lg">
+            <ButtonLink href={seriesHref} size="lg">
               Start with the heaviest subject
             </ButtonLink>
           </div>

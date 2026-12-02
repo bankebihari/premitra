@@ -1,6 +1,9 @@
 /**
  * Seeds the accounts and baseline data needed to use the app.
  *
+ * Accounts, site settings and plans only. Test series are created in the
+ * admin panel at /admin/series.
+ *
  *   npm run seed
  *
  * Safe to run repeatedly: it updates existing rows instead of duplicating them.
@@ -11,10 +14,7 @@ import { dbConnect } from "@/lib/mongodb";
 import { User } from "@/models/User";
 import { Settings } from "@/models/Settings";
 import { Plan } from "@/models/Plan";
-import { Series } from "@/models/Series";
-import { Test } from "@/models/Test";
 import { plans as planContent } from "@/content/plans";
-import { seriesList as seriesContent } from "@/content/series";
 import { site } from "@/content/site";
 
 async function upsertUser(opts: {
@@ -144,62 +144,12 @@ async function main() {
     console.log(`  (${retired.modifiedCount} old plan(s) hidden)`);
   }
 
-  // --- Series and its tests -------------------------------------------------
-  console.log("\nSeries:");
-  const content = seriesContent[0];
-
-  const series = await Series.findOneAndUpdate(
-    { slug: content.slug },
-    {
-      $set: {
-        slug: content.slug,
-        title: content.title,
-        exam: content.exam,
-        summary: content.summary,
-        description: content.description.join("\n\n"),
-        language: content.language,
-        isPublished: true,
-        order: 0,
-      },
-    },
-    { upsert: true, new: true },
-  );
-  console.log(`  ${series.title}`);
-
-  console.log("\nTests:");
-  let created = 0;
-  let updated = 0;
-  let order = 0;
-
-  for (const section of content.sections) {
-    for (const test of section.tests) {
-      order += 1;
-      const existing = await Test.findOne({ seriesId: series._id, title: test.title });
-
-      const payload = {
-        seriesId: series._id,
-        title: test.title,
-        stage: section.name,
-        durationMinutes: test.minutes,
-        marksPerQuestion: 1,
-        // BPSC TRE has no negative marking — the engine must score it that way.
-        negativeMarks: 0,
-        isFree: Boolean(test.free),
-        isPublished: true,
-        order,
-      };
-
-      if (existing) {
-        // Do not touch questionCount: it is maintained by the import tool.
-        await Test.updateOne({ _id: existing._id }, { $set: payload });
-        updated += 1;
-      } else {
-        await Test.create({ ...payload, questionCount: 0 });
-        created += 1;
-      }
-    }
-  }
-  console.log(`  ${created} created, ${updated} updated (${order} total)`);
+  /*
+    Series and tests are deliberately NOT seeded. They are created in the
+    admin panel and read from the database by the public pages. Seeding a
+    ready-made series here used to put a series on the site that no admin
+    had created, which then sat alongside the real ones.
+  */
 
   console.log("\nDone.\n");
   console.log("Log in at http://localhost:3000/login");

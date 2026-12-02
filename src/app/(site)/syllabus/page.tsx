@@ -13,7 +13,7 @@ import {
   supportingSubjects,
   syllabusMeta,
 } from "@/content/syllabus";
-import { seriesList } from "@/content/series";
+import { getPublishedSeries } from "@/lib/series";
 
 export const metadata: Metadata = {
   title: "BPSC TRE 4.0 Computer Science Syllabus",
@@ -27,8 +27,16 @@ const trendIcon = {
   steady: { Icon: Minus, className: "text-ink-400", label: "Steady" },
 };
 
-export default function SyllabusPage() {
-  const seriesSlug = seriesList[0].slug;
+/*
+  The call to action points at a real published series, so this page reads
+  the database per request rather than being prerendered against whatever
+  existed at build time.
+*/
+export const dynamic = "force-dynamic";
+
+export default async function SyllabusPage() {
+  const published = await getPublishedSeries();
+  const seriesHref = published[0] ? `/series/${published[0].slug}` : "/series";
 
   return (
     <>
@@ -331,7 +339,7 @@ export default function SyllabusPage() {
               actually carries, plus full 150-question mocks in the real TRE pattern.
             </p>
             <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
-              <ButtonLink href={`/series/${seriesSlug}`} size="lg">
+              <ButtonLink href={seriesHref} size="lg">
                 See the matching tests
               </ButtonLink>
               <ButtonLink
