@@ -1,14 +1,22 @@
-import { ArrowRight, CheckCircle2, Clock, PlayCircle } from "lucide-react";
+import { ArrowRight, CheckCircle2, ChevronRight, Clock, PlayCircle } from "lucide-react";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Container } from "@/components/ui/Container";
-import { site } from "@/content/site";
+import { site, trustStats } from "@/content/site";
 import { seriesList } from "@/content/series";
 
 const freeTestCount = seriesList[0].sections.reduce(
   (n, section) => n + section.tests.filter((t) => t.free).length,
   0,
 );
+
+/*
+  Light hero in the idiom of the big Indian exam-prep sites: pale tint, dark
+  type, the preparation journey spelled out, and the figures stated up front.
+  The figures are the checkable ones this series can actually stand behind -
+  paper facts, not invented student counts.
+*/
+const journey = ["Learn", "Practice", "Improve", "Succeed"];
 
 const assurances = [
   `${freeTestCount} tests free forever`,
@@ -18,24 +26,32 @@ const assurances = [
 
 export function Hero() {
   return (
-    <section className="bg-aurora relative overflow-hidden">
-      <div className="bg-grid absolute inset-0 opacity-60" aria-hidden />
+    <section className="relative overflow-hidden bg-gradient-to-b from-white via-brand-50 to-ink-50">
 
       <Container className="relative pb-24 pt-16 sm:pb-28 sm:pt-20">
         <div className="grid items-center gap-14 lg:grid-cols-[1.05fr_1fr] lg:gap-16">
           {/* Copy */}
           <div>
-            <Badge tone="light">
-              <span className="size-1.5 rounded-full bg-accent-400" />
+            <Badge tone="brand">
+              <span className="size-1.5 rounded-full bg-emerald-500" />
               Now open — BPSC TRE 4.0 Computer Science
             </Badge>
 
-            <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-white text-balance sm:text-5xl lg:text-6xl">
-              Crack BPSC TRE 4.0 by{" "}
-              <span className="text-gradient">studying the weightage</span>
+            <h1 className="mt-6 font-display text-4xl font-extrabold leading-[1.05] tracking-tight text-ink-900 text-balance sm:text-5xl lg:text-6xl">
+              One destination for{" "}
+              <span className="block text-brand-600">BPSC TRE 4.0 Computer Science</span>
             </h1>
 
-            <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-300 text-pretty">
+            <ul className="mt-5 flex flex-wrap items-center gap-x-2 gap-y-2">
+              {journey.map((step, i) => (
+                <li key={step} className="flex items-center gap-2">
+                  {i > 0 && <ChevronRight className="size-4 text-brand-400" aria-hidden />}
+                  <span className="text-base font-semibold text-ink-700">{step}</span>
+                </li>
+              ))}
+            </ul>
+
+            <p className="mt-6 max-w-xl text-lg leading-relaxed text-ink-600 text-pretty">
               Digital Electronics and Operating System were 40% of the TRE 3.0
               Computer Science paper. E-Commerce was 3.75%. This test series is
               ordered by what actually gets asked — with full 150-question mocks
@@ -43,11 +59,16 @@ export function Hero() {
             </p>
 
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/register" variant="secondary" size="lg">
+              <ButtonLink href="/register" variant="primary" size="lg">
                 Start with {freeTestCount} free tests
                 <ArrowRight className="size-4" />
               </ButtonLink>
-              <ButtonLink href="/series/bpsc-tre-computer-science" variant="outline-light" size="lg">
+              <ButtonLink
+                href="/series/bpsc-tre-computer-science"
+                variant="white"
+                size="lg"
+                className="border border-ink-200"
+              >
                 <PlayCircle className="size-4" />
                 See what&rsquo;s inside
               </ButtonLink>
@@ -55,8 +76,8 @@ export function Hero() {
 
             <ul className="mt-8 flex flex-wrap gap-x-6 gap-y-3">
               {assurances.map((item) => (
-                <li key={item} className="flex items-center gap-2 text-sm text-ink-300">
-                  <CheckCircle2 className="size-4 shrink-0 text-emerald-400" />
+                <li key={item} className="flex items-center gap-2 text-sm text-ink-600">
+                  <CheckCircle2 className="size-4 shrink-0 text-emerald-600" />
                   {item}
                 </li>
               ))}
@@ -66,10 +87,21 @@ export function Hero() {
           {/* Exam-screen preview */}
           <ExamPreview />
         </div>
-      </Container>
 
-      {/* Curve into the next section */}
-      <div className="h-10 rounded-t-[2.5rem] bg-ink-50 sm:h-14" />
+        <dl className="mt-16 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border border-ink-200 bg-ink-200 sm:mt-20 lg:grid-cols-4">
+          {trustStats.map((stat) => (
+            <div key={stat.label} className="bg-white px-5 py-6 text-center">
+              <dt className="sr-only">{stat.label}</dt>
+              <dd>
+                <span className="block font-display text-3xl font-extrabold tabular-nums text-ink-900">
+                  {stat.value}
+                </span>
+                <span className="mt-1 block text-sm text-ink-500">{stat.label}</span>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Container>
     </section>
   );
 }
@@ -107,11 +139,11 @@ function ExamPreview() {
     <div className="relative mx-auto w-full max-w-md lg:max-w-none">
       {/* Glow behind the card */}
       <div
-        className="absolute -inset-6 rounded-[2.5rem] bg-brand-500/25 blur-3xl"
+        className="absolute -inset-6 rounded-[2.5rem] bg-brand-400/15 blur-3xl"
         aria-hidden
       />
 
-      <div className="relative rounded-3xl border border-white/12 bg-white p-5 shadow-lift">
+      <div className="relative rounded-3xl border border-ink-200 bg-white p-5 shadow-lift">
         {/* Test header */}
         <div className="flex items-center justify-between gap-4 border-b border-ink-200 pb-4">
           <div className="min-w-0">

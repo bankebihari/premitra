@@ -17,7 +17,6 @@ import { Container } from "@/components/ui/Container";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
-import { trustStats } from "@/content/site";
 import { coreFeatures } from "@/content/features";
 import { seriesList } from "@/content/series";
 import { scoredSubjects, syllabusMeta } from "@/content/syllabus";
@@ -36,27 +35,6 @@ export default async function HomePage() {
   return (
     <>
       <Hero />
-
-      {/* ---------- Trust stats ---------- */}
-      <div className="border-b border-ink-200 bg-ink-50">
-        <Container className="py-10">
-          <dl className="grid grid-cols-2 gap-6 sm:gap-8 lg:grid-cols-4">
-            {trustStats.map((stat) => (
-              <div key={stat.label} className="text-center">
-                <dt className="sr-only">{stat.label}</dt>
-                <dd>
-                  <span className="block font-display text-3xl font-extrabold tracking-tight text-ink-900 sm:text-4xl">
-                    {stat.value}
-                  </span>
-                  <span className="mt-1 block text-sm font-medium text-ink-500">
-                    {stat.label}
-                  </span>
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </Container>
-      </div>
 
       {/* ---------- Featured series ---------- */}
       <Section>
