@@ -6,14 +6,9 @@ import { CtaBand } from "@/components/site/CtaBand";
 import { Container } from "@/components/ui/Container";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
-import {
-  dataCaveat,
-  examParts,
-  scoredSubjects,
-  supportingSubjects,
-  syllabusMeta,
-} from "@/content/syllabus";
 import { getPublishedSeries } from "@/lib/series";
+import { getSyllabus } from "@/lib/syllabus";
+import { notFound } from "next/navigation";
 
 export const metadata: Metadata = {
   title: "BPSC TRE 4.0 Computer Science Syllabus",
@@ -35,15 +30,31 @@ const trendIcon = {
 export const dynamic = "force-dynamic";
 
 export default async function SyllabusPage() {
-  const published = await getPublishedSeries();
+  const [published, syllabus] = await Promise.all([
+    getPublishedSeries(),
+    getSyllabus(),
+  ]);
+
+  // Nothing to describe until an exam is published in the admin panel.
+  if (!syllabus) notFound();
+
   const seriesHref = published[0] ? `/series/${published[0].slug}` : "/series";
+  const { exam, parts, scoredSubjects, supportingSubjects, meta } = syllabus;
+  const corePart = parts.find((p) => p.isCore);
+  const otherParts = parts.filter((p) => !p.isCore);
+
+  /*
+    The weightage bars are scaled against the heaviest subject rather than a
+    fixed maximum, so they stay readable whatever the figures become.
+  */
+  const maxWeight = Math.max(1, ...scoredSubjects.map((x) => x.weight));
 
   return (
     <>
       <PageHero
-        eyebrow="BPSC TRE 4.0 · Computer Science Teacher"
+        eyebrow={exam.name}
         title="The full syllabus, weighted by what actually gets asked"
-        description={`150 questions across three parts. Only 120 marks count towards merit. Inside Computer Science the ${syllabusMeta.scoredSubjects} subjects are nowhere near equally weighted — this page shows you exactly where the marks are.`}
+        description={`${meta.totalQuestions} questions across ${parts.length} part${parts.length === 1 ? "" : "s"}. Only ${meta.meritMarks} marks count towards merit. Inside ${corePart?.name ?? "the core subject"} the ${meta.scoredSubjects} subjects are nowhere near equally weighted — this page shows you exactly where the marks are.`}
       >
         <div className="flex flex-wrap gap-3">
           <a
@@ -67,29 +78,31 @@ export default async function SyllabusPage() {
         </div>
       </PageHero>
 
-      {/* Source honesty */}
-      <div className="border-b border-accent-200 bg-accent-100/60">
-        <Container className="py-4">
-          <p className="flex items-start gap-2.5 text-sm text-accent-600">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>{dataCaveat}</span>
-          </p>
-        </Container>
-      </div>
+      {/* Source honesty — hidden when the admin has not written a caveat. */}
+      {exam.caveat && (
+        <div className="border-b border-accent-200 bg-accent-100/60">
+          <Container className="py-4">
+            <p className="flex items-start gap-2.5 text-sm text-accent-600">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>{exam.caveat}</span>
+            </p>
+          </Container>
+        </div>
+      )}
 
       {/* Three parts */}
       <Section id="parts">
         <Container>
           <SectionHeading
             eyebrow="Paper structure"
-            title="Three parts, but only two decide your rank"
-            description="Part 1 is qualifying only. Clear it, then put your hours into the 120 marks that actually count."
+            title={`${parts.length} part${parts.length === 1 ? "" : "s"}, but only ${parts.filter((p) => p.scoring).length} decide your rank`}
+            description={`${meta.totalMarks - meta.meritMarks} of the ${meta.totalMarks} marks are qualifying only. Clear those, then put your hours into the ${meta.meritMarks} that actually count.`}
           />
 
-          <div className="mt-14 grid gap-5 lg:grid-cols-3">
-            {examParts.map((part) => (
+          <div className="mt-14 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+            {parts.map((part) => (
               <div
-                key={part.id}
+                key={part.slug}
                 className={`rounded-3xl border p-7 shadow-soft ${
                   part.scoring
                     ? "border-brand-200 bg-white"
@@ -140,9 +153,9 @@ export default async function SyllabusPage() {
 
           <div className="mt-6 rounded-2xl bg-ink-900 px-7 py-5 text-center">
             <p className="text-sm font-semibold text-white">
-              {syllabusMeta.totalQuestions} questions · {syllabusMeta.totalMarks} marks ·{" "}
+              {meta.totalQuestions} questions · {meta.totalMarks} marks ·{" "}
               <span className="text-accent-300">
-                {syllabusMeta.meritMarks} marks count towards merit
+                {meta.meritMarks} marks count towards merit
               </span>{" "}
               · No negative marking
             </p>
@@ -154,9 +167,9 @@ export default async function SyllabusPage() {
       <Section id="computer-science" className="border-y border-ink-200 bg-white">
         <Container>
           <SectionHeading
-            eyebrow={`Part 3 · ${syllabusMeta.csQuestions} marks`}
-            title="Computer Science, ordered by real weightage"
-            description="Question counts from the last three TRE papers. Study top-down — Digital Electronics and Operating System alone were 32 of 80 questions in TRE 3.0."
+            eyebrow={`${corePart?.part ?? "Core"} · ${meta.coreQuestions} marks`}
+            title={`${corePart?.name ?? "The core subject"}, ordered by real weightage`}
+            description={`Question counts from the last ${meta.paperCount} paper${meta.paperCount === 1 ? "" : "s"}. Study top-down: the two heaviest subjects alone were ${scoredSubjects.slice(0, 2).reduce((n, x) => n + x.questions, 0)} of ${meta.coreQuestions} questions in ${syllabus.paperLabels[syllabus.paperLabels.length - 1] ?? "the latest paper"}.`}
           />
 
           <div className="mt-14 space-y-5">
@@ -164,7 +177,7 @@ export default async function SyllabusPage() {
               const trend = trendIcon[subject.trend];
               return (
                 <article
-                  key={subject.id}
+                  key={subject.slug}
                   className="rounded-3xl border border-ink-200 bg-ink-50 p-7 shadow-soft"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4">
@@ -205,26 +218,26 @@ export default async function SyllabusPage() {
                   <div
                     className="mt-4 h-2 overflow-hidden rounded-full bg-ink-200"
                     role="img"
-                    aria-label={`${subject.weight} percent of the Computer Science paper`}
+                    aria-label={`${subject.weight} percent of the core paper`}
                   >
                     <div
                       className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700"
-                      style={{ width: `${(subject.weight / 20) * 100}%` }}
+                      style={{ width: `${(subject.weight / maxWeight) * 100}%` }}
                     />
                   </div>
 
                   {/* Past papers */}
                   <div className="mt-4 flex flex-wrap gap-2">
-                    {(["tre1", "tre2", "tre3"] as const).map((key, i) => (
+                    {subject.paperCounts.map((count) => (
                       <span
-                        key={key}
+                        key={count.label}
                         className="rounded-lg bg-white px-2.5 py-1 text-xs font-semibold text-ink-600 ring-1 ring-inset ring-ink-200"
                       >
-                        TRE {i + 1}.0:{" "}
-                        {subject[key] === null ? (
+                        {count.label}:{" "}
+                        {count.questions === null ? (
                           <span className="text-ink-400">not listed</span>
                         ) : (
-                          <span className="text-ink-900">{subject[key]} Q</span>
+                          <span className="text-ink-900">{count.questions} Q</span>
                         )}
                       </span>
                     ))}
@@ -259,7 +272,7 @@ export default async function SyllabusPage() {
             <div className="mt-6 grid gap-5 md:grid-cols-3">
               {supportingSubjects.map((subject) => (
                 <div
-                  key={subject.id}
+                  key={subject.slug}
                   className="rounded-3xl border border-dashed border-ink-300 bg-ink-50 p-6"
                 >
                   <h4 className="font-display text-base font-bold text-ink-800">
@@ -287,16 +300,20 @@ export default async function SyllabusPage() {
         <Container>
           <SectionHeading
             eyebrow="Parts 1 & 2"
-            title="The 70 questions outside Computer Science"
-            description="General Studies is 40 marks of pure merit. Language is 30 marks that do not count — but you still have to clear it."
+            title={`The ${otherParts.reduce((n, p) => n + p.questions, 0)} questions outside ${corePart?.name ?? "the core subject"}`}
+            description={otherParts
+              .map(
+                (p) =>
+                  `${p.name} is ${p.marks} marks ${p.scoring ? "of pure merit" : "that do not count — but you still have to clear it"}.`,
+              )
+              .join(" ")}
           />
 
           <div className="mt-14 grid gap-6 lg:grid-cols-2">
-            {examParts
-              .filter((p) => p.id !== "computer-science")
+            {otherParts
               .map((part) => (
                 <div
-                  key={part.id}
+                  key={part.slug}
                   className="rounded-3xl border border-ink-200 bg-white p-7 shadow-soft"
                 >
                   <div className="flex items-center gap-3">

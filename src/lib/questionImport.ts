@@ -1,7 +1,6 @@
 import Papa from "papaparse";
 import ExcelJS from "exceljs";
 import { parseQuestionsFromPdf } from "@/lib/pdfQuestions";
-import { subjects } from "@/content/syllabus";
 
 export type ParsedQuestion = {
   row: number;
@@ -38,7 +37,16 @@ export const TEMPLATE_HEADERS = [
   "difficulty",
 ] as const;
 
-const VALID_SUBJECT_IDS = new Set(subjects.map((s) => s.id));
+/*
+  Valid subject ids are passed in rather than imported, because subjects now
+  live in the database and an admin can add one at any time. An empty set
+  means "do not check", so a caller without the list cannot reject every
+  subject in the file.
+*/
+export type ImportOptions = {
+  validSubjectIds?: Set<string>;
+  allowMissingAnswer?: boolean;
+};
 
 /**
  * Header matching is deliberately loose. Real spreadsheets arrive with
@@ -124,6 +132,7 @@ function buildQuestion(
   mapped: Record<string, string>,
   rowNumber: number,
   allowMissingAnswer = false,
+  validSubjectIds?: Set<string>,
 ) {
   const errors: string[] = [];
 
@@ -156,7 +165,7 @@ function buildQuestion(
   if (unique.size !== options.length) errors.push("Two or more options are identical");
 
   const subject = (mapped.subject ?? "").trim();
-  if (subject && !VALID_SUBJECT_IDS.has(subject)) {
+  if (subject && validSubjectIds && validSubjectIds.size > 0 && !validSubjectIds.has(subject)) {
     errors.push(
       `Unknown subject "${subject}" — leave blank or use one of the ids from the template`,
     );
@@ -184,6 +193,7 @@ function buildQuestion(
 function collect(
   rows: Record<string, unknown>[],
   allowMissingAnswer = false,
+  validSubjectIds?: Set<string>,
 ): ParseResult {
   const questions: ParsedQuestion[] = [];
   const errors: RowError[] = [];
@@ -201,6 +211,7 @@ function collect(
       mapped,
       rowNumber,
       allowMissingAnswer,
+      validSubjectIds,
     );
     if (question) questions.push(question);
     errors.push(...rowErrors);
@@ -216,6 +227,7 @@ function collect(
 
 export async function parseQuestionFile(
   file: File,
+  validSubjectIds?: Set<string>,
 ): Promise<ParseResult | { fatal: string }> {
   const name = file.name.toLowerCase();
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -227,7 +239,7 @@ export async function parseQuestionFile(
         skipEmptyLines: "greedy",
         transformHeader: (h) => h.trim(),
       });
-      return collect(parsed.data);
+      return collect(parsed.data, false, validSubjectIds);
     }
 
     if (name.endsWith(".xlsx") || name.endsWith(".xlsm")) {
@@ -266,14 +278,14 @@ export async function parseQuestionFile(
         rows.push(record);
       });
 
-      return collect(rows);
+      return collect(rows, false, validSubjectIds);
     }
 
     if (name.endsWith(".pdf")) {
       const extracted = await parseQuestionsFromPdf(buffer);
       if (extracted.fatal) return { fatal: extracted.fatal };
 
-      const result = collect(extracted.rows, true);
+      const result = collect(extracted.rows, true, validSubjectIds);
       if ("fatal" in result) return result;
 
       /*
@@ -292,7 +304,7 @@ export async function parseQuestionFile(
 }
 
 /** The downloadable starter file, with two worked examples. */
-export function buildTemplateCsv() {
+export function buildTemplateCsv(subjectIds: string[] = []) {
   const rows = [
     TEMPLATE_HEADERS.join(","),
     [
@@ -324,7 +336,7 @@ export function buildTemplateCsv() {
     '"# HOW TO FILL THIS IN — delete these lines before uploading"',
     '"# correct: use 1 2 3 4 (or A B C D) to mark the right option"',
     '"# subject: optional, but it powers the weakness report. Valid ids below."',
-    `"# ${subjects.map((s) => s.id).join(" | ")}"`,
+    `"# ${subjectIds.length > 0 ? subjectIds.join(" | ") : "add subjects under Exams & syllabus first"}"`,
     '"# difficulty: EASY, MEDIUM or HARD. Defaults to MEDIUM if blank."',
   ];
 

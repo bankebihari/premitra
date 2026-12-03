@@ -15,7 +15,6 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Banner, Select, TextArea, TextInput } from "./FormControls";
 import { ImportDialog } from "./ImportDialog";
-import { subjects } from "@/content/syllabus";
 
 type TestRow = {
   id: string;
@@ -60,12 +59,15 @@ const blankDraft: Draft = {
   difficulty: "MEDIUM",
 };
 
-const subjectOptions = [
-  { value: "", label: "— No subject —" },
-  ...subjects.map((s) => ({ value: s.id, label: s.name })),
-];
+/** Subjects come from the database, so the screen is told about them. */
+export type SubjectOption = { id: string; name: string };
 
-export function QuestionsManager() {
+export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
+  const subjectOptions = [
+    { value: "", label: "— No subject —" },
+    ...subjects.map((s) => ({ value: s.id, label: s.name })),
+  ];
+
   const [tests, setTests] = useState<TestRow[]>([]);
   const [testId, setTestId] = useState("");
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
@@ -364,6 +366,7 @@ export function QuestionsManager() {
         <QuestionDialog
           draft={draft}
           testId={testId}
+          subjectOptions={subjectOptions}
           onClose={() => setDraft(null)}
           onSaved={async () => {
             setDraft(null);
@@ -390,11 +393,13 @@ export function QuestionsManager() {
 function QuestionDialog({
   draft,
   testId,
+  subjectOptions,
   onClose,
   onSaved,
 }: {
   draft: Draft;
   testId: string;
+  subjectOptions: { value: string; label: string }[];
   onClose: () => void;
   onSaved: () => void;
 }) {

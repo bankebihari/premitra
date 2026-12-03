@@ -14,13 +14,13 @@ import { Container } from "@/components/ui/Container";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import {
-  examInfo,
   examPattern,
   markingScheme,
   noNegativeMarking,
   preparationStrategy,
 } from "@/content/exam";
-import { subjects, syllabusMeta, trendInsights } from "@/content/syllabus";
+import { getSyllabus } from "@/lib/syllabus";
+import { notFound } from "next/navigation";
 import { getPublishedSeries } from "@/lib/series";
 
 export const metadata: Metadata = {
@@ -49,35 +49,66 @@ const trendIcon = {
 export const dynamic = "force-dynamic";
 
 export default async function ExamPatternPage() {
-  const published = await getPublishedSeries();
+  const [published, syllabus] = await Promise.all([
+    getPublishedSeries(),
+    getSyllabus(),
+  ]);
+
+  // Nothing to analyse until an exam is published in the admin panel.
+  if (!syllabus) notFound();
+
   const seriesHref = published[0] ? `/series/${published[0].slug}` : "/series";
+  const { exam, parts, subjects, scoredSubjects, meta, paperLabels, trendInsights } =
+    syllabus;
+  const corePart = parts.find((p) => p.isCore);
+  const latestLabel = paperLabels[paperLabels.length - 1] ?? "the latest paper";
+
   // Only subjects that appeared in at least one analysed paper.
-  const comparisonRows = subjects.filter(
-    (s) => s.tre1 !== null || s.tre2 !== null || s.tre3 !== null,
+  const comparisonRows = subjects.filter((s) =>
+    s.paperCounts.some((c) => c.questions !== null),
   );
+
+  const maxWeight = Math.max(1, ...scoredSubjects.map((x) => x.weight));
+
+  /* Facts that are not derivable from the parts stay as copy. */
+  const quickFacts = [
+    { label: "Total questions", value: String(meta.totalQuestions) },
+    { label: "Total marks", value: String(meta.totalMarks) },
+    {
+      label: "Marks that count",
+      value: `${meta.meritMarks} (${parts
+        .filter((p) => p.scoring)
+        .map((p) => p.part)
+        .filter(Boolean)
+        .join(" + ")})`,
+    },
+    ...examPattern.meta,
+  ];
 
   return (
     <>
       <PageHero
-        eyebrow={examInfo.authority}
-        title="BPSC TRE 4.0 exam pattern and previous-year analysis"
-        description={`${examInfo.name}, ${examInfo.level}. 150 questions, 150 marks, three parts — and no negative marking, which should change how you attempt the paper.`}
+        eyebrow={exam.authority}
+        title={`${exam.shortName} exam pattern and previous-year analysis`}
+        description={exam.intro}
       />
 
-      <div className="border-b border-accent-200 bg-accent-100/60">
-        <Container className="py-4">
-          <p className="flex items-start gap-2.5 text-sm text-accent-600">
-            <AlertTriangle className="mt-0.5 size-4 shrink-0" />
-            <span>{examInfo.caveat}</span>
-          </p>
-        </Container>
-      </div>
+      {exam.caveat && (
+        <div className="border-b border-accent-200 bg-accent-100/60">
+          <Container className="py-4">
+            <p className="flex items-start gap-2.5 text-sm text-accent-600">
+              <AlertTriangle className="mt-0.5 size-4 shrink-0" />
+              <span>{exam.caveat}</span>
+            </p>
+          </Container>
+        </div>
+      )}
 
       {/* Quick facts */}
       <Section>
         <Container>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {examPattern.meta.map((item) => (
+            {quickFacts.map((item) => (
               <div
                 key={item.label}
                 className="rounded-2xl border border-ink-200 bg-white p-6 shadow-soft"
@@ -99,7 +130,7 @@ export default async function ExamPatternPage() {
         <Container>
           <SectionHeading
             eyebrow="Paper structure"
-            title="150 questions, but only 120 marks decide your rank"
+            title={`${meta.totalQuestions} questions, but only ${meta.meritMarks} marks decide your rank`}
             description={examPattern.note}
           />
 
@@ -115,8 +146,8 @@ export default async function ExamPatternPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-ink-200 bg-white">
-                {examPattern.parts.map((part) => (
-                  <tr key={part.id} className={part.scoring ? "" : "bg-ink-50"}>
+                {parts.map((part) => (
+                  <tr key={part.slug} className={part.scoring ? "" : "bg-ink-50"}>
                     <td className="px-6 py-4 text-sm font-bold text-ink-900">{part.part}</td>
                     <td className="px-6 py-4 text-[15px] text-ink-700">{part.name}</td>
                     <td className="px-4 py-4 text-center font-bold text-ink-900">
@@ -135,10 +166,10 @@ export default async function ExamPatternPage() {
                     Total
                   </td>
                   <td className="px-4 py-4 text-center font-bold">
-                    {syllabusMeta.totalQuestions}
+                    {meta.totalQuestions}
                   </td>
                   <td className="px-4 py-4 text-center font-bold">
-                    {syllabusMeta.totalMarks}
+                    {meta.totalMarks}
                   </td>
                   <td className="px-6 py-4 text-sm font-semibold text-accent-300">
                     No negative marking
@@ -196,15 +227,23 @@ export default async function ExamPatternPage() {
       <Section className="border-y border-ink-200 bg-white">
         <Container>
           <SectionHeading
-            eyebrow={`Part 3 · ${syllabusMeta.csQuestions} questions`}
-            title="Where the Computer Science marks actually are"
-            description="Based on TRE 3.0, the most recent paper. Digital Electronics and Operating System together were 40% of the core paper."
+            eyebrow={`${corePart?.part ?? "Core"} · ${meta.coreQuestions} questions`}
+            title={`Where the ${corePart?.name ?? "core subject"} marks actually are`}
+            description={`Based on ${latestLabel}, the most recent paper. The two heaviest subjects together were ${
+              meta.coreQuestions > 0
+                ? Math.round(
+                    (scoredSubjects.slice(0, 2).reduce((n, x) => n + x.questions, 0) /
+                      meta.coreQuestions) *
+                      100,
+                  )
+                : 0
+            }% of the core paper.`}
           />
 
           <div className="mt-14 space-y-4">
-            {examPattern.sections.map((section) => (
+            {scoredSubjects.map((section) => (
               <div
-                key={section.name}
+                key={section.slug}
                 className="rounded-3xl border border-ink-200 bg-ink-50 p-6 sm:p-7"
               >
                 <div className="flex flex-wrap items-baseline justify-between gap-3">
@@ -213,18 +252,18 @@ export default async function ExamPatternPage() {
                   </h3>
                   <div className="flex items-center gap-3 text-sm font-semibold text-ink-600">
                     <span>{section.questions} questions</span>
-                    <Badge tone="brand">{section.share}%</Badge>
+                    <Badge tone="brand">{section.weight}%</Badge>
                   </div>
                 </div>
-                <p className="mt-2 text-sm text-ink-500">{section.note}</p>
+                <p className="mt-2 text-sm text-ink-500">{section.blurb}</p>
                 <div
                   className="mt-4 h-2.5 overflow-hidden rounded-full bg-ink-200"
                   role="img"
-                  aria-label={`${section.share} percent`}
+                  aria-label={`${section.weight} percent`}
                 >
                   <div
                     className="h-full rounded-full bg-gradient-to-r from-brand-500 to-brand-700"
-                    style={{ width: `${(section.share / 20) * 100}%` }}
+                    style={{ width: `${(section.weight / maxWeight) * 100}%` }}
                   />
                 </div>
               </div>
@@ -238,8 +277,8 @@ export default async function ExamPatternPage() {
         <Container>
           <SectionHeading
             eyebrow="Previous year analysis"
-            title="How the paper has shifted across TRE 1.0, 2.0 and 3.0"
-            description="Three data points is not a guarantee, but the direction of travel is worth planning around."
+            title={`How the paper has shifted across ${paperLabels.join(", ")}`}
+            description={`${meta.paperCount} data point${meta.paperCount === 1 ? "" : "s"} is not a guarantee, but the direction of travel is worth planning around.`}
           />
 
           <div className="mt-14 overflow-x-auto rounded-3xl border border-ink-200 shadow-soft">
@@ -247,11 +286,16 @@ export default async function ExamPatternPage() {
               <thead>
                 <tr className="bg-ink-900 text-white">
                   <th className="px-6 py-4 text-left text-sm font-bold">Subject</th>
-                  <th className="w-24 px-4 py-4 text-center text-sm font-bold">TRE 1.0</th>
-                  <th className="w-24 px-4 py-4 text-center text-sm font-bold">TRE 2.0</th>
-                  <th className="w-24 bg-brand-700 px-4 py-4 text-center text-sm font-bold">
-                    TRE 3.0
-                  </th>
+                  {paperLabels.map((label, i) => (
+                    <th
+                      key={label}
+                      className={`w-24 px-4 py-4 text-center text-sm font-bold ${
+                        i === paperLabels.length - 1 ? "bg-brand-700" : ""
+                      }`}
+                    >
+                      {label}
+                    </th>
+                  ))}
                   <th className="w-28 px-4 py-4 text-center text-sm font-bold">Trend</th>
                 </tr>
               </thead>
@@ -259,18 +303,20 @@ export default async function ExamPatternPage() {
                 {comparisonRows.map((s) => {
                   const trend = trendIcon[s.trend];
                   return (
-                    <tr key={s.id}>
+                    <tr key={s.slug}>
                       <td className="px-6 py-4 text-[15px] font-medium text-ink-800">
                         {s.name}
                       </td>
-                      {(["tre1", "tre2", "tre3"] as const).map((key) => (
+                      {s.paperCounts.map((count, i) => (
                         <td
-                          key={key}
+                          key={count.label}
                           className={`px-4 py-4 text-center font-bold ${
-                            key === "tre3" ? "bg-brand-50/60 text-brand-800" : "text-ink-700"
+                            i === s.paperCounts.length - 1
+                              ? "bg-brand-50/60 text-brand-800"
+                              : "text-ink-700"
                           }`}
                         >
-                          {s[key] ?? <span className="text-ink-300">—</span>}
+                          {count.questions ?? <span className="text-ink-300">—</span>}
                         </td>
                       ))}
                       <td className="px-4 py-4">

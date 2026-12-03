@@ -1,9 +1,11 @@
 /**
- * BPSC TRE 4.0 — Computer Science Teacher (Classes 11–12).
+ * FROZEN — the original hardcoded BPSC TRE 4.0 syllabus.
  *
- * Figures come from published analysis of previous TRE papers, not from an
- * official BPSC document. Every page that shows them also says so. Always
- * cross-check against the official notification before planning around them.
+ * This is no longer read by the site. It is kept only as the input to
+ * scripts/migrate-syllabus.ts, which copied it into the database the one
+ * time it was run. Exams, parts and subjects are now edited at
+ * /admin/syllabus, so editing this file changes nothing. Delete it once you
+ * are satisfied the migration is complete.
  */
 
 export type ExamPart = {

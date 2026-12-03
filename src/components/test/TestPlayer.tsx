@@ -92,8 +92,17 @@ export function TestPlayer({
     those race.
   */
   const submittedRef = useRef(false);
+
+  /*
+    The timer, the autosave and the submit handler all read the answers from
+    this ref rather than from the closure they were created in, so a save that
+    fires after a change cannot write back a stale set. It is kept in sync in
+    an effect because writing a ref during render is not allowed.
+  */
   const answersRef = useRef(answers);
-  answersRef.current = answers;
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   const question = questions[current];
 

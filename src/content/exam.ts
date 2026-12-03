@@ -1,30 +1,16 @@
-import { dataCaveat, examParts, scoredSubjects, syllabusMeta } from "./syllabus";
-
-export const examInfo = {
-  name: "BPSC TRE 4.0 — Computer Science Teacher",
-  authority: "Bihar Public Service Commission",
-  level: "Classes 11–12 (Senior Secondary)",
-  caveat: dataCaveat,
-};
-
+/*
+  Copy about the exam that cannot be worked out from its parts and
+  subjects. Everything countable — totals, weightage, the part table —
+  comes from the database through @/lib/syllabus instead.
+*/
 export const examPattern = {
-  note: "Three parts, 150 questions, 150 marks. Part 1 is qualifying only — the 120 marks from Parts 2 and 3 decide your merit.",
+  note: "Part 1 is qualifying only. The marks from the remaining parts are what decide your merit.",
   meta: [
-    { label: "Total questions", value: String(syllabusMeta.totalQuestions) },
-    { label: "Total marks", value: String(syllabusMeta.totalMarks) },
-    { label: "Marks that count", value: `${syllabusMeta.meritMarks} (Parts 2 + 3)` },
     { label: "Negative marking", value: "None" },
     { label: "Duration", value: "2.5 – 3 hours" },
     { label: "Question type", value: "Objective, 4 options" },
     { label: "Medium", value: "Hindi & English" },
   ],
-  parts: examParts,
-  sections: scoredSubjects.map((s) => ({
-    name: s.name,
-    questions: s.questions,
-    share: s.weight,
-    note: s.blurb,
-  })),
 };
 
 /**

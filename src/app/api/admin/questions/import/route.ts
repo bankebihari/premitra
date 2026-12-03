@@ -5,6 +5,7 @@ import { Question } from "@/models/Question";
 import { Test } from "@/models/Test";
 import { guardAdminApi } from "@/lib/session";
 import { buildTemplateCsv, parseQuestionFile } from "@/lib/questionImport";
+import { getSubjectOptions } from "@/lib/syllabus";
 import { syncQuestionCount } from "../route";
 
 export const runtime = "nodejs";
@@ -16,7 +17,8 @@ export async function GET() {
   const { response } = await guardAdminApi();
   if (response) return response;
 
-  return new NextResponse(buildTemplateCsv(), {
+  const options = await getSubjectOptions();
+  return new NextResponse(buildTemplateCsv(options.map((o) => o.id)), {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": 'attachment; filename="question-import-template.csv"',
@@ -57,7 +59,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "File must be 5 MB or smaller." }, { status: 413 });
   }
 
-  const parsed = await parseQuestionFile(file);
+  // Subjects live in the database now, so the valid ids are read per import.
+  const subjectOptions = await getSubjectOptions();
+  const parsed = await parseQuestionFile(
+    file,
+    new Set(subjectOptions.map((o) => o.id)),
+  );
   if ("fatal" in parsed) {
     return NextResponse.json({ error: parsed.fatal }, { status: 422 });
   }

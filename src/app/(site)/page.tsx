@@ -21,7 +21,7 @@ import { coreFeatures } from "@/content/features";
 import { getPublishedSeries } from "@/lib/series";
 import { auth } from "@/auth";
 import { getAccessState } from "@/lib/access";
-import { scoredSubjects, syllabusMeta } from "@/content/syllabus";
+import { getSyllabus } from "@/lib/syllabus";
 import { subscribeSteps } from "@/content/plans";
 import { getPlans } from "@/lib/plans";
 import { landingFaq } from "@/content/faq";
@@ -35,11 +35,16 @@ import { testimonials } from "@/content/testimonials";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [seriesList, plans, session] = await Promise.all([
+  const [seriesList, plans, session, syllabus] = await Promise.all([
     getPublishedSeries(),
     getPlans(),
     auth(),
+    getSyllabus(),
   ]);
+
+  // The weightage strip is skipped when no exam has been published yet.
+  const scoredSubjects = syllabus?.scoredSubjects ?? [];
+  const coreQuestions = syllabus?.meta.coreQuestions ?? 0;
 
   // A signed-in subscriber should not be sold to on their own home page.
   const viewer = session?.user ?? null;
@@ -236,7 +241,7 @@ export default async function HomePage() {
                   Computer Science paper
                 </h3>
                 <span className="text-sm font-semibold text-ink-500">
-                  {syllabusMeta.csQuestions} questions
+                  {coreQuestions} questions
                 </span>
               </div>
 
