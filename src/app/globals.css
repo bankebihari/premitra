@@ -104,3 +104,44 @@ body {
     color: transparent;
   }
 }
+
+/*
+  Printing a result page.
+
+  Students are asked for a PDF of their paper often enough that it is worth
+  supporting properly, and the browser already makes one. This strips the
+  chrome so what prints is the result itself: the score, the questions, the
+  correct answers and the explanations.
+
+  Anything interactive is hidden rather than restyled — a Save button, a
+  bookmark toggle or a discussion box is noise on paper.
+*/
+@media print {
+  header[data-site-nav],
+  footer[data-site-footer],
+  .print\:hidden {
+    display: none !important;
+  }
+
+  /* Ink and page count both matter: no tinted panels, no page-wide shadows. */
+  body {
+    background: #fff !important;
+  }
+
+  main,
+  section,
+  li,
+  div {
+    box-shadow: none !important;
+  }
+
+  /* Never split a question across two sheets. */
+  ol > li {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  a[href]::after {
+    content: "";
+  }
+}

@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Menu, X } from "lucide-react";
 import { Logo } from "./Logo";
 import { UserMenu } from "./UserMenu";
+import { SessionBell } from "./SessionBell";
 import { Container } from "@/components/ui/Container";
 import { mainNav } from "@/content/site";
 import { cn } from "@/lib/cn";
@@ -35,6 +36,7 @@ export function Navbar() {
 
   return (
     <header
+      data-site-nav
       className={cn(
         "sticky top-0 z-50 border-b transition-colors duration-200",
         scrolled
@@ -68,7 +70,8 @@ export function Navbar() {
             })}
           </ul>
 
-          <div className="hidden lg:flex">
+          <div className="hidden items-center gap-1 lg:flex">
+            <SessionBell />
             <UserMenu />
           </div>
 

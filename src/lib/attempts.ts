@@ -2,6 +2,8 @@ import mongoose from "mongoose";
 import { dbConnect } from "@/lib/mongodb";
 import { Attempt } from "@/models/Attempt";
 import { Question } from "@/models/Question";
+import { stampRank } from "@/lib/ranking";
+import { recordStreakDay } from "@/lib/daily";
 import { Test } from "@/models/Test";
 import { getAccessState } from "@/lib/access";
 
@@ -130,11 +132,23 @@ export async function submitAttempt(
     return { ok: false, error: "Attempt not found." };
   }
 
+  /*
+    A test attempt reads its questions from the test. A practice run or daily
+    quiz has no test, so it carries its own list — snapshotted when it started,
+    which also means a question added to the pool mid-attempt is not suddenly
+    counted against the student.
+  */
+  const fromOwnList = attempt.questionIds.length > 0;
+
   const [test, questions] = await Promise.all([
-    Test.findById(attempt.testId).lean(),
-    Question.find({ testId: attempt.testId }).sort({ order: 1 }).lean(),
+    attempt.testId ? Test.findById(attempt.testId).lean() : null,
+    fromOwnList
+      ? Question.find({ _id: { $in: attempt.questionIds } }).lean()
+      : Question.find({ testId: attempt.testId }).sort({ order: 1 }).lean(),
   ]);
 
+  // Practice is marked one mark a question with no penalty: it is for finding
+  // out what you know, not for simulating the paper's arithmetic.
   const marksPerQuestion = test?.marksPerQuestion ?? 1;
   const negativeMarks = test?.negativeMarks ?? 0;
 
@@ -186,11 +200,15 @@ export async function submitAttempt(
     correctCount * marksPerQuestion - wrongCount * negativeMarks,
   );
 
+  const totalTimeSec = attempt.answers.reduce((n, a) => n + (a.timeSpentSec ?? 0), 0);
+  const finalScore = Math.round(score * 100) / 100;
+
   await Attempt.updateOne(
     { _id: attempt._id },
     {
       $set: {
-        score: Math.round(score * 100) / 100,
+        totalTimeSec,
+        score: finalScore,
         totalMarks,
         correctCount,
         wrongCount,
@@ -200,6 +218,36 @@ export async function submitAttempt(
       },
     },
   );
+
+  /*
+    Rank is stamped here, after the score is written, because the ranking
+    aggregation reads the stored score. A practice run or the daily quiz is
+    never ranked — only a real test attempt belongs on a leaderboard.
+
+    A failure here must not lose the submission: the paper is scored and saved
+    either way, and the result page re-stamps the rank when it notices the
+    field has grown.
+  */
+  if (attempt.mode === "TEST" && attempt.testId) {
+    try {
+      await stampRank(attempt._id, attempt.testId, finalScore);
+    } catch (error) {
+      console.error("[attempts] could not stamp rank:", error);
+    }
+  }
+
+  /*
+    The streak is advanced here rather than in the route that opened the quiz,
+    because a quiz that was started but never finished should not count as a
+    day done. As with the rank, a failure must not lose the submission.
+  */
+  if (attempt.mode === "DAILY") {
+    try {
+      await recordStreakDay(userId);
+    } catch (error) {
+      console.error("[attempts] could not record the streak:", error);
+    }
+  }
 
   return { ok: true, attemptId: String(attempt._id) };
 }

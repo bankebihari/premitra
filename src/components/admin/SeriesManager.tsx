@@ -23,6 +23,7 @@ type SeriesRow = {
   title: string;
   slug: string;
   exam: string;
+  examId: string;
   summary: string;
   description: string;
   language: string;
@@ -42,10 +43,14 @@ type TestRow = {
   marksPerQuestion: number;
   negativeMarks: number;
   isFree: boolean;
+  isPreviousYear: boolean;
+  year: number;
   isPublished: boolean;
   order: number;
   questionCount: number;
 };
+
+type ExamOption = { id: string; name: string };
 
 type SeriesDraft = Omit<SeriesRow, "id" | "testCount" | "questionCount"> & { id?: string };
 type TestDraft = Omit<TestRow, "id" | "questionCount"> & { id?: string };
@@ -54,6 +59,7 @@ const blankSeries: SeriesDraft = {
   title: "",
   slug: "",
   exam: "",
+  examId: "",
   summary: "",
   description: "",
   language: "English + Hindi",
@@ -71,6 +77,8 @@ function blankTest(seriesId: string): TestDraft {
     marksPerQuestion: 1,
     negativeMarks: 0,
     isFree: false,
+    isPreviousYear: false,
+    year: 0,
     isPublished: true,
     order: 0,
   };
@@ -83,6 +91,7 @@ export function SeriesManager() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [exams, setExams] = useState<ExamOption[]>([]);
   const [seriesDraft, setSeriesDraft] = useState<SeriesDraft | null>(null);
   const [testDraft, setTestDraft] = useState<TestDraft | null>(null);
 
@@ -96,6 +105,7 @@ export function SeriesManager() {
       if (s.error) throw new Error(s.error);
       if (t.error) throw new Error(t.error);
       setSeries(s.series);
+      setExams(s.exams ?? []);
       setTests(t.tests);
       setExpanded((cur) => cur ?? s.series[0]?.id ?? null);
     } catch (e) {
@@ -244,6 +254,7 @@ export function SeriesManager() {
                           title: row.title,
                           slug: row.slug,
                           exam: row.exam,
+                          examId: row.examId ?? "",
                           summary: row.summary,
                           description: row.description,
                           language: row.language,
@@ -294,6 +305,9 @@ export function SeriesManager() {
                               <div className="flex flex-wrap items-center gap-2">
                                 <p className="font-semibold text-ink-900">{test.title}</p>
                                 {test.isFree && <Badge tone="accent">Free</Badge>}
+                                {test.isPreviousYear && (
+                                  <Badge>{test.year > 0 ? test.year : "Past paper"}</Badge>
+                                )}
                                 {!test.isPublished && <Badge tone="neutral">Hidden</Badge>}
                                 {test.questionCount === 0 && (
                                   <Badge tone="danger">No questions</Badge>
@@ -333,6 +347,8 @@ export function SeriesManager() {
                                     marksPerQuestion: test.marksPerQuestion,
                                     negativeMarks: test.negativeMarks,
                                     isFree: test.isFree,
+                                    isPreviousYear: test.isPreviousYear ?? false,
+                                    year: test.year ?? 0,
                                     isPublished: test.isPublished,
                                     order: test.order,
                                   })
@@ -366,6 +382,7 @@ export function SeriesManager() {
       {seriesDraft && (
         <SeriesDialog
           draft={seriesDraft}
+          exams={exams}
           onClose={() => setSeriesDraft(null)}
           onSaved={() => {
             setSeriesDraft(null);
@@ -398,10 +415,12 @@ function slugify(value: string) {
 
 function SeriesDialog({
   draft,
+  exams,
   onClose,
   onSaved,
 }: {
   draft: SeriesDraft;
+  exams: ExamOption[];
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -466,9 +485,38 @@ function SeriesDialog({
             hint={`Public page: /series/${form.slug || "..."}`}
           />
 
+          <div>
+            <label
+              htmlFor="examId"
+              className="block text-sm font-semibold text-ink-800"
+            >
+              Exam
+            </label>
+            <select
+              id="examId"
+              value={form.examId}
+              onChange={(e) => set("examId", e.target.value)}
+              className="mt-1.5 h-11 w-full rounded-xl border border-ink-200 bg-white px-3 text-[15px] text-ink-900 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
+            >
+              <option value="">Not linked to an exam</option>
+              {exams.map((e) => (
+                <option key={e.id} value={e.id}>
+                  {e.name}
+                </option>
+              ))}
+            </select>
+            <p className="mt-1.5 text-xs text-ink-400">
+              {fields.examId ? (
+                <span className="font-medium text-rose-600">{fields.examId}</span>
+              ) : (
+                "Links this series to an exam under Exams & syllabus, so a second exam keeps its own series together."
+              )}
+            </p>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <TextInput
-              label="Exam"
+              label="Label shown on the card"
               name="exam"
               value={form.exam}
               onChange={(e) => set("exam", e.target.value)}
@@ -614,6 +662,24 @@ function TestDialog({
               onChange={(e) => set("negativeMarks", Number(e.target.value))}
               error={fields.negativeMarks}
               hint="0 for BPSC TRE"
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Toggle
+              label="Previous year paper"
+              description="Shows in the past-papers archive"
+              checked={form.isPreviousYear}
+              onChange={(v) => set("isPreviousYear", v)}
+            />
+            <TextInput
+              label="Year"
+              name="year"
+              type="number"
+              value={String(form.year || "")}
+              onChange={(e) => set("year", Number(e.target.value || 0))}
+              error={fields.year}
+              hint="Leave blank unless it is a past paper."
             />
           </div>
 

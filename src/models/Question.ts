@@ -35,6 +35,12 @@ const QuestionSchema = new Schema(
       },
     },
     explanation: { type: String, default: "" },
+    /*
+      A link to a worked solution. Stored as a plain URL and only ever shown
+      as a link — never embedded in an iframe, because that would let whatever
+      is pasted here run inside the result page.
+    */
+    videoUrl: { type: String, default: "" },
     subject: { type: String, default: "", index: true },
     difficulty: { type: String, enum: ["EASY", "MEDIUM", "HARD"], default: "MEDIUM" },
     order: { type: Number, default: 0 },

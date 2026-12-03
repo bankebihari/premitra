@@ -20,6 +20,12 @@ export type PlayerQuestion = {
   text: string;
   textHi: string;
   options: string[];
+  /*
+    Hindi options, paired with `options` by position. Empty when the question
+    has none — never shortened, because a missing entry has to stay as a blank
+    rather than shunt the rest onto the wrong English option.
+  */
+  optionsHi: string[];
   subject: string;
 };
 
@@ -33,7 +39,15 @@ type Props = {
     questionId: string;
     selectedIndex: number | null;
     markedForReview: boolean;
+    timeSpentSec: number;
   }[];
+  /*
+    Practice and the daily quiz run on the same player with the clock taken
+    off. The deadline still exists so an abandoned attempt does not stay open
+    for ever, but it is never shown and never auto-submits — a countdown is
+    the whole difference between practising and being tested.
+  */
+  untimed?: boolean;
 };
 
 type AnswerState = { selectedIndex: number | null; markedForReview: boolean };
@@ -55,6 +69,7 @@ export function TestPlayer({
   expiresAt,
   questions,
   initialAnswers,
+  untimed = false,
 }: Props) {
   const router = useRouter();
 
@@ -80,6 +95,48 @@ export function TestPlayer({
 
   const [current, setCurrent] = useState(0);
   const [visited, setVisited] = useState<Set<number>>(() => new Set([0]));
+
+  /*
+    Time per question, in refs rather than state: it changes every second and
+    nothing on screen shows it, so putting it in state would re-render the
+    whole player for no visible reason.
+
+    `shownSince` is when the question on screen was opened, `shownId` is which
+    question that was. Both are needed because the flush has to credit the
+    seconds to the question being left, not the one being opened.
+  */
+  const spentRef = useRef<Record<string, number>>(
+    Object.fromEntries(initialAnswers.map((a) => [a.questionId, a.timeSpentSec ?? 0])),
+  );
+  /*
+    Started at 0 rather than Date.now(): reading the clock during render is an
+    impure call, and on the server there is no clock worth reading anyway. The
+    first effect below starts it, and a flush before that reads 0 and credits
+    nothing, which is the right answer for a question nobody has seen yet.
+  */
+  const shownSinceRef = useRef<number>(0);
+  const shownIdRef = useRef<string>(questions[0]?.id ?? "");
+
+  useEffect(() => {
+    shownSinceRef.current = Date.now();
+  }, []);
+
+  /*
+    Credits the elapsed seconds to whichever question was on screen and starts
+    the clock again. Called when moving between questions, before every save,
+    and when the tab is hidden — a student who walks away with the tab open
+    must not come back having "spent" forty minutes on question three, because
+    that figure is compared against the topper's.
+  */
+  const flushTime = useCallback(() => {
+    const id = shownIdRef.current;
+    const now = Date.now();
+    if (id && shownSinceRef.current > 0) {
+      const elapsed = Math.floor((now - shownSinceRef.current) / 1000);
+      if (elapsed > 0) spentRef.current[id] = (spentRef.current[id] ?? 0) + elapsed;
+    }
+    shownSinceRef.current = now;
+  }, []);
   const [saving, setSaving] = useState(false);
   const [savedAt, setSavedAt] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -110,6 +167,7 @@ export function TestPlayer({
 
   const persist = useCallback(async () => {
     if (submittedRef.current) return;
+    flushTime();
     setSaving(true);
     try {
       const res = await fetch("/api/attempt/save", {
@@ -121,6 +179,7 @@ export function TestPlayer({
             questionId: q.id,
             selectedIndex: answersRef.current[q.id]?.selectedIndex ?? null,
             markedForReview: answersRef.current[q.id]?.markedForReview ?? false,
+            timeSpentSec: spentRef.current[q.id] ?? 0,
           })),
         }),
       });
@@ -141,7 +200,7 @@ export function TestPlayer({
     } finally {
       setSaving(false);
     }
-  }, [attemptId, questions]);
+  }, [attemptId, questions, flushTime]);
 
   const submit = useCallback(
     async (auto: boolean) => {
@@ -190,13 +249,37 @@ export function TestPlayer({
   // ---- the clock ---------------------------------------------------------
 
   useEffect(() => {
+    if (untimed) return;
     const id = setInterval(() => {
       const left = Math.max(0, Math.floor((deadline - Date.now()) / 1000));
       setRemaining(left);
       if (left <= 0) void submit(true);
     }, 1000);
     return () => clearInterval(id);
-  }, [deadline, submit]);
+  }, [deadline, submit, untimed]);
+
+  // Moving to another question closes the clock on the one being left.
+  useEffect(() => {
+    const id = questions[current]?.id;
+    if (!id || id === shownIdRef.current) return;
+    flushTime();
+    shownIdRef.current = id;
+  }, [current, questions, flushTime]);
+
+  /*
+    A hidden tab stops the clock. Without this, minimising the window or
+    switching to another app would keep adding seconds to whatever question
+    happened to be open, and the per-question timings would say more about a
+    student's lunch break than about the question.
+  */
+  useEffect(() => {
+    function onVisibility() {
+      if (document.hidden) flushTime();
+      else shownSinceRef.current = Date.now();
+    }
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, [flushTime]);
 
   // Closing the tab mid-test loses only what has not autosaved yet, but the
   // student should still be warned.
@@ -291,16 +374,22 @@ export function TestPlayer({
             </p>
           </div>
 
-          <div
-            className={`flex items-center gap-2 rounded-full px-4 py-2 font-display text-lg font-extrabold tabular-nums ${
-              lowTime ? "bg-rose-50 text-rose-700" : "bg-ink-100 text-ink-800"
-            }`}
-            role="timer"
-            aria-live="off"
-          >
-            <Timer className="size-4" aria-hidden />
-            {formatClock(remaining)}
-          </div>
+          {untimed ? (
+            <div className="rounded-full bg-emerald-50 px-4 py-2 text-sm font-bold text-emerald-700">
+              Practice · no timer
+            </div>
+          ) : (
+            <div
+              className={`flex items-center gap-2 rounded-full px-4 py-2 font-display text-lg font-extrabold tabular-nums ${
+                lowTime ? "bg-rose-50 text-rose-700" : "bg-ink-100 text-ink-800"
+              }`}
+              role="timer"
+              aria-live="off"
+            >
+              <Timer className="size-4" aria-hidden />
+              {formatClock(remaining)}
+            </div>
+          )}
 
           <Button
             variant="primary"
@@ -369,6 +458,11 @@ export function TestPlayer({
                       </span>
                       <span className="text-[15px] leading-relaxed text-ink-800">
                         {option}
+                        {question.optionsHi?.[i] && (
+                          <span className="mt-0.5 block text-ink-500">
+                            {question.optionsHi[i]}
+                          </span>
+                        )}
                       </span>
                     </button>
                   </li>

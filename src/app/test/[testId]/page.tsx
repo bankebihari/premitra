@@ -104,7 +104,7 @@ export default async function TestPage({ params }: PageProps<"/test/[testId]">) 
   */
   const questions = await Question.find({ testId: gate.test._id })
     .sort({ order: 1 })
-    .select("text textHi options subject")
+    .select("text textHi options optionsHi subject")
     .lean();
 
   return (
@@ -117,12 +117,14 @@ export default async function TestPage({ params }: PageProps<"/test/[testId]">) 
         text: q.text,
         textHi: q.textHi ?? "",
         options: q.options,
+        optionsHi: q.optionsHi ?? [],
         subject: q.subject ?? "",
       }))}
       initialAnswers={attempt.answers.map((a) => ({
         questionId: String(a.questionId),
         selectedIndex: a.selectedIndex ?? null,
         markedForReview: a.markedForReview,
+        timeSpentSec: a.timeSpentSec ?? 0,
       }))}
     />
   );

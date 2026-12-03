@@ -27,6 +27,12 @@ export const registerSchema = z.object({
     .optional()
     .or(z.literal("")),
   password: passwordSchema,
+  /*
+    Optional, and never a reason to reject the form: a mistyped code should
+    cost the new student a bonus, not their account. An unknown code is simply
+    ignored when the row is written.
+  */
+  referralCode: z.string().trim().max(12).optional().or(z.literal("")),
 });
 
 /** Admin creating an account on a user's behalf. */

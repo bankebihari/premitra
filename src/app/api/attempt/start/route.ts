@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     */
     const questions = await Question.find({ testId: gate.test._id })
       .sort({ order: 1 })
-      .select("text textHi options subject")
+      .select("text textHi options optionsHi subject")
       .lean();
 
     return NextResponse.json({
@@ -65,6 +65,7 @@ export async function POST(request: Request) {
           questionId: String(a.questionId),
           selectedIndex: a.selectedIndex,
           markedForReview: a.markedForReview,
+          timeSpentSec: a.timeSpentSec ?? 0,
         })),
       },
       test: {
@@ -79,6 +80,7 @@ export async function POST(request: Request) {
         text: q.text,
         textHi: q.textHi,
         options: q.options,
+        optionsHi: q.optionsHi ?? [],
         subject: q.subject,
       })),
     });

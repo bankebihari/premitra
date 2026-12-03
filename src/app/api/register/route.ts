@@ -2,6 +2,10 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { dbConnect } from "@/lib/mongodb";
 import { User } from "@/models/User";
+import { sendMail, welcomeEmail } from "@/lib/mail";
+import { siteUrl } from "@/lib/tokens";
+import { findReferrer } from "@/lib/referrals";
+import { notifyUser } from "@/lib/notifications";
 import { fieldErrors, registerSchema } from "@/lib/validation";
 
 export const runtime = "nodejs";
@@ -22,7 +26,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { name, email, phone, password } = parsed.data;
+  const { name, email, phone, password, referralCode } = parsed.data;
 
   try {
     await dbConnect();
@@ -40,14 +44,37 @@ export async function POST(request: Request) {
 
     const passwordHash = await bcrypt.hash(password, 12);
 
-    await User.create({
+    const referrer = referralCode ? await findReferrer(referralCode) : null;
+
+    const created = await User.create({
       name,
       email,
       phone: phone || null,
       passwordHash,
       providers: ["credentials"],
       role: "USER",
+      referredBy: referrer?._id ?? null,
     });
+
+    if (referrer) {
+      // Told straight away, because the whole point of sharing a code is
+      // seeing that it worked.
+      await notifyUser(referrer._id, {
+        title: `${name.split(" ")[0]} joined with your code`,
+        body: "That is one more person using your referral code.",
+        href: "/refer",
+      }).catch((error) => console.error("[register] referral notice failed:", error));
+    }
+
+    void created;
+
+    /*
+      Awaited, but it cannot fail the registration: sendMail swallows its own
+      errors and logs instead, so a misconfigured mail server never stops
+      somebody creating an account.
+    */
+    const mail = welcomeEmail(name, siteUrl("/dashboard"));
+    await sendMail({ to: email, ...mail });
 
     return NextResponse.json({ ok: true }, { status: 201 });
   } catch (error) {

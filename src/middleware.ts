@@ -6,7 +6,18 @@ import { authConfig } from "@/auth.config";
 const { auth } = NextAuth(authConfig);
 
 const ADMIN_PREFIX = "/admin";
-const USER_PROTECTED = ["/dashboard", "/subscription", "/checkout", "/test", "/result"];
+const USER_PROTECTED = [
+  "/dashboard",
+  "/subscription",
+  "/checkout",
+  "/test",
+  "/result",
+  "/leaderboard",
+  "/performance",
+  "/saved",
+  "/practice",
+  "/refer",
+];
 
 export default auth((req) => {
   const { pathname } = req.nextUrl;

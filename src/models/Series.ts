@@ -4,7 +4,12 @@ const SeriesSchema = new Schema(
   {
     title: { type: String, required: true, trim: true },
     slug: { type: String, required: true, unique: true, lowercase: true, trim: true },
+    /*
+      The free-text label, kept so existing rows keep reading correctly.
+      examId is the real link; exam is only a fallback when it is not set.
+    */
     exam: { type: String, default: "", trim: true },
+    examId: { type: Schema.Types.ObjectId, ref: "Exam", default: null, index: true },
     summary: { type: String, default: "" },
     description: { type: String, default: "" },
     language: { type: String, default: "English" },

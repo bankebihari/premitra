@@ -3,18 +3,26 @@
 import { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { signIn } from "next-auth/react";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { AlertCircle, CircleCheckBig, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { Divider, Field, GoogleButton } from "./Field";
+import { PhoneLogin } from "./PhoneLogin";
 import { Button } from "@/components/ui/Button";
 
 export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const callbackUrl = params.get("callbackUrl") || "/dashboard";
+  /*
+    The reset page sends people here after a successful change. Without a word
+    of confirmation they land on a plain login form and cannot tell whether
+    the new password took — so they go round the reset loop again.
+  */
+  const justReset = params.get("reset") === "1";
 
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [usePhone, setUsePhone] = useState(false);
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -50,8 +58,21 @@ export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
     router.refresh();
   }
 
+  // Mobile sign-in replaces the form rather than sitting beside it: two live
+  // sign-in forms on one screen is a reliable way to make people fill in both.
+  if (usePhone) return <PhoneLogin onBack={() => setUsePhone(false)} />;
+
   return (
     <>
+      {justReset && (
+        <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5">
+          <CircleCheckBig className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+          <p className="text-sm text-emerald-800">
+            Your password has been changed. Log in with the new one.
+          </p>
+        </div>
+      )}
+
       {googleEnabled && (
         <>
           <GoogleButton
@@ -89,7 +110,10 @@ export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
         />
 
         <div className="flex items-center justify-end pt-1">
-          <Link href="/contact" className="text-sm font-semibold text-brand-700 hover:underline">
+          <Link
+            href="/forgot-password"
+            className="text-sm font-semibold text-brand-700 hover:underline"
+          >
             Forgot password?
           </Link>
         </div>
@@ -98,6 +122,14 @@ export function LoginForm({ googleEnabled }: { googleEnabled: boolean }) {
           {pending && <Loader2 className="size-4 animate-spin" />}
           {pending ? "Logging in…" : "Log in"}
         </Button>
+
+        <button
+          type="button"
+          onClick={() => setUsePhone(true)}
+          className="w-full pt-1 text-center text-sm font-semibold text-brand-700 hover:underline"
+        >
+          Log in with your mobile number instead
+        </button>
       </form>
     </>
   );

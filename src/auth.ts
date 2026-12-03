@@ -6,6 +6,8 @@ import { authConfig } from "@/auth.config";
 import { dbConnect } from "@/lib/mongodb";
 import { User } from "@/models/User";
 import { loginSchema } from "@/lib/validation";
+import { redeemToken } from "@/lib/tokens";
+import { normalisePhone } from "@/lib/sms";
 
 export const googleEnabled = Boolean(
   process.env.AUTH_GOOGLE_ID && process.env.AUTH_GOOGLE_SECRET,
@@ -36,6 +38,45 @@ const providers: NextAuthConfig["providers"] = [
       if (!ok) return null;
 
       await User.updateOne({ _id: user._id }, { $set: { lastLoginAt: new Date() } });
+
+      return {
+        id: user._id.toString(),
+        name: user.name,
+        email: user.email,
+        image: user.image ?? undefined,
+        role: user.role,
+      };
+    },
+  }),
+  Credentials({
+    id: "phone-otp",
+    name: "Mobile number",
+    credentials: {
+      phone: { label: "Mobile number", type: "tel" },
+      code: { label: "Code", type: "text" },
+    },
+    /*
+      Signs in an existing account whose number matches. It never creates one:
+      the code is only ever sent to a number already on an account, and a
+      phone number on its own carries no name or email to open one with.
+    */
+    async authorize(raw) {
+      const phone = normalisePhone(String(raw?.phone ?? ""));
+      const code = String(raw?.code ?? "").trim();
+
+      if (!phone || !/^[0-9]{6}$/.test(code)) return null;
+
+      const redeemed = await redeemToken(phone, "PHONE_LOGIN", code);
+      if (!redeemed.ok) return null;
+
+      await dbConnect();
+      const user = await User.findOne({ phone });
+      if (!user || user.isBlocked) return null;
+
+      await User.updateOne(
+        { _id: user._id },
+        { $set: { lastLoginAt: new Date() }, $addToSet: { providers: "phone" } },
+      );
 
       return {
         id: user._id.toString(),

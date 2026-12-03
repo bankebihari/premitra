@@ -19,6 +19,19 @@ export const questionSchema = z.object({
     .max(6),
   correctIndex: z.coerce.number().int().min(0),
   explanation: z.string().trim().optional().default(""),
+  /*
+    http(s) only. A javascript: or data: URL pasted here would become a live
+    link on the result page for every student who opens it.
+  */
+  videoUrl: z
+    .string()
+    .trim()
+    .max(500)
+    .refine((v) => v === "" || /^https?:\/\//i.test(v), {
+      message: "Use a full http:// or https:// link.",
+    })
+    .optional()
+    .default(""),
   subject: z.string().trim().optional().default(""),
   difficulty: z.enum(["EASY", "MEDIUM", "HARD"]).default("MEDIUM"),
 });
@@ -51,6 +64,7 @@ export async function GET(request: Request) {
         options: q.options,
         correctIndex: q.correctIndex,
         explanation: q.explanation,
+        videoUrl: q.videoUrl ?? "",
         subject: q.subject,
         difficulty: q.difficulty,
         order: q.order,

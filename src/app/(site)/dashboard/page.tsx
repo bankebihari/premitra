@@ -2,13 +2,18 @@ import Link from "next/link";
 import {
   ArrowRight,
   BookOpen,
+  BookmarkCheck,
+  Dumbbell,
   CircleCheckBig,
   Clock,
+  LineChart,
   Lock,
   Play,
   RotateCcw,
 } from "lucide-react";
 import { Container } from "@/components/ui/Container";
+import { DailyQuizCard } from "@/components/study/DailyQuizCard";
+import { DAILY_SIZE, getStreak } from "@/lib/daily";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { requireUser } from "@/lib/session";
@@ -47,11 +52,18 @@ export default async function DashboardPage() {
   // One lookup for the titles, rather than one query per row.
   const testTitles = new Map(
     (
-      await Test.find({ _id: { $in: attempts.map((a) => a.testId) } })
+      // Practice attempts carry no test, so their null ids are dropped first.
+      await Test.find({
+        _id: {
+          $in: attempts.flatMap((a) => (a.testId ? [a.testId] : [])),
+        },
+      })
         .select("title")
         .lean()
     ).map((t) => [String(t._id), t.title]),
   );
+
+  const streak = await getStreak(user.id);
 
   // Tests the viewer can open right now, flattened across every series.
   const openable = seriesList.flatMap((series) =>
@@ -81,6 +93,35 @@ export default async function DashboardPage() {
           <Badge tone="neutral">No active subscription</Badge>
         )}
       </header>
+
+      {/* The daily quiz comes first: a habit nobody scrolls to is no habit. */}
+      <div className="mt-8">
+        <DailyQuizCard
+          current={streak.current}
+          longest={streak.longest}
+          doneToday={streak.doneToday}
+          todayAttemptId={streak.todayAttemptId}
+          size={DAILY_SIZE}
+        />
+      </div>
+
+      {/* Quick ways in to the study tools. */}
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {[
+          { href: "/practice", label: "Practice a subject", icon: Dumbbell },
+          { href: "/saved", label: "Saved questions", icon: BookmarkCheck },
+          { href: "/performance", label: "Your performance", icon: LineChart },
+        ].map((item) => (
+          <Link
+            key={item.href}
+            href={item.href}
+            className="flex items-center gap-3 rounded-2xl border border-ink-200 bg-white px-5 py-4 text-sm font-semibold text-ink-800 shadow-soft transition-colors hover:border-brand-300 hover:text-brand-700"
+          >
+            <item.icon className="size-4 shrink-0 text-ink-400" />
+            {item.label}
+          </Link>
+        ))}
+      </div>
 
       {/* Subscription status */}
       <div className="mt-8 rounded-3xl border border-ink-200 bg-white p-7 shadow-soft">
@@ -176,7 +217,18 @@ export default async function DashboardPage() {
 
       {/* Attempt history */}
       <section className="mt-10">
-        <h2 className="font-display text-lg font-bold text-ink-900">Attempt history</h2>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="font-display text-lg font-bold text-ink-900">Attempt history</h2>
+          {attempts.some((a) => a.status === "SUBMITTED") && (
+            <Link
+              href="/performance"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand-700 underline underline-offset-4 hover:text-brand-800"
+            >
+              <LineChart className="size-4" />
+              See your subject-wise report
+            </Link>
+          )}
+        </div>
 
         {attempts.length === 0 ? (
           <div className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-10 text-center">
@@ -196,15 +248,26 @@ export default async function DashboardPage() {
           <ul className="mt-4 divide-y divide-ink-200 overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-soft">
             {attempts.map((attempt) => {
               const done = attempt.status === "SUBMITTED";
+              /*
+                A practice run and the daily quiz have no test to name, so they
+                say what they were instead. Falling back to "Test" would label
+                them as something they are not — and the copy above this list
+                promises that practice stays out of the test record.
+              */
+              const label =
+                testTitles.get(String(attempt.testId)) ??
+                (attempt.mode === "DAILY"
+                  ? "Daily quiz"
+                  : attempt.mode === "PRACTICE"
+                    ? `Practice set${attempt.subjectTag ? ` · ${attempt.subjectTag}` : ""}`
+                    : "Test");
               return (
                 <li
                   key={String(attempt._id)}
                   className="flex flex-wrap items-center gap-4 px-6 py-4"
                 >
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold text-ink-900">
-                      {testTitles.get(String(attempt.testId)) ?? "Test"}
-                    </p>
+                    <p className="font-semibold text-ink-900">{label}</p>
                     <p className="mt-0.5 text-sm text-ink-500">
                       {done
                         ? `${attempt.score}/${attempt.totalMarks} · ${attempt.percentage}% · ${attempt.correctCount} correct, ${attempt.wrongCount} wrong`
@@ -224,7 +287,14 @@ export default async function DashboardPage() {
                       View result
                     </ButtonLink>
                   ) : (
-                    <ButtonLink href={`/test/${String(attempt.testId)}`} size="sm">
+                    <ButtonLink
+                      href={
+                        attempt.testId
+                          ? `/test/${String(attempt.testId)}`
+                          : `/practice/${String(attempt._id)}`
+                      }
+                      size="sm"
+                    >
                       <RotateCcw className="size-3.5" />
                       Resume
                     </ButtonLink>

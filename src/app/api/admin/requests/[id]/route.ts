@@ -6,7 +6,10 @@ import { SubscriptionRequest } from "@/models/SubscriptionRequest";
 import { Subscription } from "@/models/Subscription";
 import { Plan } from "@/models/Plan";
 import { Coupon } from "@/models/Coupon";
+import { User } from "@/models/User";
 import { guardAdminApi } from "@/lib/session";
+import { approvedEmail, rejectedEmail, sendMail } from "@/lib/mail";
+import { siteUrl } from "@/lib/tokens";
 
 export const runtime = "nodejs";
 
@@ -14,6 +17,24 @@ const bodySchema = z.object({
   action: z.enum(["APPROVE", "REJECT"]),
   adminNote: z.string().trim().max(500).optional().default(""),
 });
+
+/**
+ * Looks up the student and emails them. Failures are logged, never thrown: a
+ * review already written to the database must not be reported as failed
+ * because the mail server was down.
+ */
+async function notify(
+  userId: mongoose.Types.ObjectId,
+  build: (name: string) => { subject: string; text: string; html: string },
+) {
+  try {
+    const user = await User.findById(userId).select("name email").lean();
+    if (!user?.email) return;
+    await sendMail({ to: user.email, ...build(user.name) });
+  } catch (error) {
+    console.error("[admin/requests] could not email the student:", error);
+  }
+}
 
 export async function POST(request: Request, ctx: RouteContext<"/api/admin/requests/[id]">) {
   const { user: admin, response } = await guardAdminApi();
@@ -73,6 +94,9 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/reque
     }
 
     if (action === "REJECT") {
+      await notify(claimed.userId, (name) =>
+        rejectedEmail(name, claimed.planName, adminNote, siteUrl("/pricing")),
+      );
       return NextResponse.json({ ok: true, status: "REJECTED" });
     }
 
@@ -121,6 +145,15 @@ export async function POST(request: Request, ctx: RouteContext<"/api/admin/reque
 
       console.info(
         `[admin/requests] ${admin!.email} approved ${claimed._id} → subscription ${subscription._id}`,
+      );
+
+      /*
+        Told by email, because the student has no other way of knowing. Until
+        now the only signal that a payment went through was the subscription
+        page changing, which meant refreshing it and hoping.
+      */
+      await notify(claimed.userId, (name) =>
+        approvedEmail(name, plan.name, subscription.expiresAt, siteUrl("/dashboard")),
       );
 
       return NextResponse.json({

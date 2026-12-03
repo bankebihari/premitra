@@ -31,6 +31,7 @@ type QuestionRow = {
   /** null when imported from a paper with no answer key. */
   correctIndex: number | null;
   explanation: string;
+  videoUrl: string;
   subject: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
 };
@@ -46,6 +47,7 @@ type Draft = {
   */
   correctIndex: number | null;
   explanation: string;
+  videoUrl: string;
   subject: string;
   difficulty: "EASY" | "MEDIUM" | "HARD";
 };
@@ -55,6 +57,7 @@ const blankDraft: Draft = {
   options: ["", "", "", ""],
   correctIndex: null,
   explanation: "",
+  videoUrl: "",
   subject: "",
   difficulty: "MEDIUM",
 };
@@ -338,6 +341,7 @@ export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
                         options: [...q.options],
                         correctIndex: q.correctIndex,
                         explanation: q.explanation,
+                        videoUrl: q.videoUrl ?? "",
                         subject: q.subject,
                         difficulty: q.difficulty,
                       })
@@ -440,6 +444,7 @@ function QuestionDialog({
       options,
       correctIndex: form.correctIndex,
       explanation: form.explanation,
+      videoUrl: form.videoUrl.trim(),
       subject: form.subject,
       difficulty: form.difficulty,
     };
@@ -542,6 +547,16 @@ function QuestionDialog({
             error={fields.explanation}
             placeholder="Why this answer is right — and why the others are not."
             hint="Shown on the result screen. This is the part that actually teaches."
+          />
+
+          <TextInput
+            label="Video solution link"
+            name="videoUrl"
+            value={form.videoUrl}
+            onChange={(e) => setForm((f) => ({ ...f, videoUrl: e.target.value }))}
+            error={fields.videoUrl}
+            placeholder="https://youtu.be/..."
+            hint="Optional. Shown as a link under the explanation."
           />
 
           <div className="grid gap-4 sm:grid-cols-2">

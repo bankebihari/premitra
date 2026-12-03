@@ -27,10 +27,15 @@ export type ParseResult = {
 
 export const TEMPLATE_HEADERS = [
   "question",
+  "questionHi",
   "option1",
   "option2",
   "option3",
   "option4",
+  "option1Hi",
+  "option2Hi",
+  "option3Hi",
+  "option4Hi",
   "correct",
   "explanation",
   "subject",
@@ -65,6 +70,14 @@ const HEADER_ALIASES: Record<string, string> = {
   questionhi: "textHi",
   questionhindi: "textHi",
   hindi: "textHi",
+  option1hi: "option1Hi",
+  option1hindi: "option1Hi",
+  option2hi: "option2Hi",
+  option2hindi: "option2Hi",
+  option3hi: "option3Hi",
+  option3hindi: "option3Hi",
+  option4hi: "option4Hi",
+  option4hindi: "option4Hi",
   option1: "option1",
   optiona: "option1",
   a: "option1",
@@ -143,6 +156,24 @@ function buildQuestion(
     .map((o) => (o ?? "").trim())
     .filter(Boolean);
 
+  /*
+    Hindi options line up with the English ones by position, so the array is
+    sliced to the same length rather than filtered. Dropping a blank Hindi
+    option would shift every one after it onto the wrong English choice —
+    silently, and only visible to a student reading in Hindi.
+  */
+  const optionsHi = [
+    mapped.option1Hi,
+    mapped.option2Hi,
+    mapped.option3Hi,
+    mapped.option4Hi,
+  ]
+    .slice(0, options.length)
+    .map((o) => (o ?? "").trim());
+
+  // All blank means the file simply had no Hindi column.
+  const hasHindiOptions = optionsHi.some(Boolean);
+
   if (options.length < 2) errors.push("Needs at least 2 options");
 
   const rawCorrect = (mapped.correct ?? "").trim();
@@ -180,7 +211,7 @@ function buildQuestion(
     text,
     textHi: mapped.textHi ?? "",
     options,
-    optionsHi: [],
+    optionsHi: hasHindiOptions ? optionsHi : [],
     correctIndex,
     explanation: mapped.explanation ?? "",
     subject,
@@ -309,6 +340,11 @@ export function buildTemplateCsv(subjectIds: string[] = []) {
     TEMPLATE_HEADERS.join(","),
     [
       '"Which gate is known as the universal gate?"',
+      '"कौन सा गेट यूनिवर्सल गेट कहलाता है?"',
+      '"AND"',
+      '"OR"',
+      '"NAND"',
+      '"XOR"',
       '"AND"',
       '"OR"',
       '"NAND"',
@@ -320,10 +356,15 @@ export function buildTemplateCsv(subjectIds: string[] = []) {
     ].join(","),
     [
       '"Which page replacement algorithm suffers from Belady anomaly?"',
+      '""',
       '"LRU"',
       '"FIFO"',
       '"Optimal"',
       '"LFU"',
+      '""',
+      '""',
+      '""',
+      '""',
       "B",
       '"FIFO can show more page faults when frames are increased. LRU and Optimal are stack algorithms and cannot."',
       "operating-system",
@@ -338,6 +379,9 @@ export function buildTemplateCsv(subjectIds: string[] = []) {
     '"# subject: optional, but it powers the weakness report. Valid ids below."',
     `"# ${subjectIds.length > 0 ? subjectIds.join(" | ") : "add subjects under Exams & syllabus first"}"`,
     '"# difficulty: EASY, MEDIUM or HARD. Defaults to MEDIUM if blank."',
+    '"# the Hi columns are optional. Leave them all blank for English only."',
+    '"# a Hindi option must stay in its own column, even if it is blank —"',
+    '"# the positions are what pair it with the English option."',
   ];
 
   return [...rows, ...guide].join("\n");

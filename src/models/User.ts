@@ -26,6 +26,22 @@ const UserSchema = new Schema(
     // Set when an admin creates the account on the user's behalf.
     createdByAdmin: { type: Boolean, default: false },
     mustChangePassword: { type: Boolean, default: false },
+    /*
+      The code this student shares. Generated on first use rather than at
+      signup, so the existing accounts do not need backfilling and nobody
+      carries a code they never asked for. Sparse, because a unique index over
+      a field that is usually null would otherwise reject the second such row.
+    */
+    referralCode: {
+      type: String,
+      default: null,
+      unique: true,
+      sparse: true,
+      uppercase: true,
+      trim: true,
+    },
+    /** Whose code they signed up with. Set once, at registration. */
+    referredBy: { type: Schema.Types.ObjectId, ref: "User", default: null, index: true },
   },
   { timestamps: true },
 );

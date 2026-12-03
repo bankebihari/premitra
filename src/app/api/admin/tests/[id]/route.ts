@@ -7,6 +7,7 @@ import { countUnansweredQuestions } from "@/lib/attempts";
 import { Question } from "@/models/Question";
 import { Attempt } from "@/models/Attempt";
 import { guardAdminApi } from "@/lib/session";
+import { notifySubscribers } from "@/lib/notifications";
 import { fieldErrors } from "@/lib/validation";
 import { testSchema } from "../route";
 
@@ -61,8 +62,33 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/admin/test
       }
     }
 
+    // Read before the write, so "was it already published" is answerable.
+    const before = await Test.findById(id).select("isPublished").lean();
+
     const updated = await Test.findByIdAndUpdate(id, { $set: parsed.data }, { new: true });
     if (!updated) return NextResponse.json({ error: "Unknown test." }, { status: 404 });
+
+    /*
+      A test going from draft to published is the one event students want to
+      know about, and the only way they would otherwise find out is by
+      checking the series page on the off chance. Failures are logged, never
+      thrown: the test is published either way.
+    */
+    if (before && !before.isPublished && updated.isPublished) {
+      try {
+        await notifySubscribers(
+          {
+            title: `New test: ${updated.title}`,
+            body: `${updated.questionCount} questions, ${updated.durationMinutes} minutes. It is unlocked for you now.`,
+            href: `/test/${String(updated._id)}`,
+            kind: "TEST",
+          },
+          updated.seriesId,
+        );
+      } catch (error) {
+        console.error("[admin/tests] could not notify subscribers:", error);
+      }
+    }
 
     revalidatePath("/", "layout");
     return NextResponse.json({ ok: true });

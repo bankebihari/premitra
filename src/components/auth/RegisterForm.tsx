@@ -12,6 +12,9 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
   const router = useRouter();
   const params = useSearchParams();
   const callbackUrl = params.get("callbackUrl") || "/dashboard";
+  // A shared link arrives as /register?ref=ABC123, so the box is prefilled and
+  // the student never has to copy the code across by hand.
+  const referralFromLink = params.get("ref") ?? "";
 
   const [error, setError] = useState<string | null>(null);
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -29,6 +32,7 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
       email: String(data.get("email") ?? ""),
       phone: String(data.get("phone") ?? ""),
       password: String(data.get("password") ?? ""),
+      referralCode: String(data.get("referralCode") ?? ""),
     };
 
     const res = await fetch("/api/register", {
@@ -118,6 +122,16 @@ export function RegisterForm({ googleEnabled }: { googleEnabled: boolean }) {
           autoComplete="new-password"
           hint="Use 8 or more characters."
           error={fields.password}
+        />
+
+        <Field
+          label="Referral code"
+          name="referralCode"
+          required={false}
+          placeholder="Optional"
+          defaultValue={referralFromLink}
+          hint="If a friend gave you a code, put it here."
+          error={fields.referralCode}
         />
 
         <label className="flex items-start gap-2.5 pt-1 text-sm text-ink-600">

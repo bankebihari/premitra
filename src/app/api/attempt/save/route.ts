@@ -15,6 +15,13 @@ const schema = z.object({
         questionId: z.string().min(1),
         selectedIndex: z.number().int().min(0).max(5).nullable(),
         markedForReview: z.boolean().default(false),
+        /*
+          Seconds the student spent on this question, measured by the player.
+          Capped: the clock is client-side, so a tab left open overnight — or a
+          doctored payload — must not be able to claim four hours on one
+          question and poison the "you vs the topper" comparison.
+        */
+        timeSpentSec: z.number().int().min(0).max(36_000).default(0),
       }),
     )
     .max(300),
@@ -78,7 +85,7 @@ export async function POST(request: Request) {
               questionId: new mongoose.Types.ObjectId(a.questionId),
               selectedIndex: a.selectedIndex,
               markedForReview: a.markedForReview,
-              timeSpentSec: 0,
+              timeSpentSec: a.timeSpentSec,
             })),
         },
       },

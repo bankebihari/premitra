@@ -19,6 +19,8 @@ export const testSchema = z.object({
   // BPSC TRE has no negative marking, so this defaults to 0.
   negativeMarks: z.coerce.number().min(0).default(0),
   isFree: z.boolean().default(false),
+  isPreviousYear: z.boolean().optional().default(false),
+  year: z.coerce.number().int().min(0).max(2100).optional().default(0),
   isPublished: z.boolean().default(true),
   order: z.coerce.number().int().default(0),
 });
@@ -49,6 +51,8 @@ export async function GET() {
         marksPerQuestion: t.marksPerQuestion,
         negativeMarks: t.negativeMarks,
         isFree: t.isFree,
+        isPreviousYear: t.isPreviousYear ?? false,
+        year: t.year ?? 0,
         isPublished: t.isPublished,
         order: t.order,
         questionCount: t.questionCount,
