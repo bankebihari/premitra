@@ -6,6 +6,13 @@
  * nothing without OCR, which is why an empty extraction is reported plainly
  * rather than as "no questions found".
  *
+ * Real papers are not one layout but several. Options arrive as "A.", "(a)",
+ * "a)" or "1.", sometimes four to a line; the answers may sit beside each
+ * question, in a key table at the back, or only inside a worked solution; and
+ * every page carries a running header that would otherwise be glued onto
+ * whatever line it lands next to. All of that is handled here rather than
+ * asked of the person uploading the file.
+ *
  * Many Indian exam PDFs are bilingual, with the English and Hindi forms of a
  * question stacked and the options written "English / हिंदी" on one line. The
  * options are therefore kept whole, and only the stem is split by script.
@@ -15,16 +22,41 @@ const DEVANAGARI = /[ऀ-ॿ]/;
 
 /** Page furniture that would otherwise be glued onto a question stem. */
 const NOISE =
-  /^(?:\d{1,3}|page\s*\d+|note:.*|.*scan the qr code.*|and watch the video\.?)$/i;
+  /^(?:\d{1,3}|page\s*\d+(?:\s*(?:of|\/)\s*\d+)?|note:.*|.*scan the qr code.*|and watch the video\.?)$/i;
 
-/** "Q1." / "Q 1)" / "1." at the start of a line. */
-const QUESTION_START = /^Q\.?\s*(\d{1,3})\s*[.)]\s*(.*)$/i;
-/** "(a) text" / "a) text" / "(A) text" */
-const OPTION_START = /^\(?([a-dA-D])\)\s*(.*)$/;
+/** "Q1." / "Q 1)" / "1." / "Q1" at the start of a line. */
+const QUESTION_START = /^(Q(?:ues(?:tion)?)?)?\.?\s*(\d{1,3})\s*[.)\]:-]\s*(.*)$/i;
+/** "Q1 Which…" — a Q prefix is explicit enough to not need punctuation. */
+const QUESTION_START_BARE = /^(Q(?:ues(?:tion)?)?)\.?\s*(\d{1,3})\s+(\S.*)$/i;
+
+/**
+ * "(a) text" / "a) text" / "A. text" / "(1) text" / "1. text".
+ *
+ * The separator is required: without it every stem beginning with a capital
+ * letter reads as an option. The original pattern demanded a closing bracket,
+ * which quietly rejected the "A. Harappa" style that most typeset papers use.
+ */
+const OPTION_START = /^\(?([a-dA-D])[.):\]]\s*(.*)$/;
+const OPTION_START_NUMERIC = /^\(?([1-4])[.):\]]\s*(.*)$/;
+
+/** Every option marker inside a line, for papers that run them together. */
+const INLINE_OPTION_MARKERS = /(?:^|[\s|•])\(?([a-dA-D1-4])[.):\]]\s+/g;
+
 /** "Ans. (b)" / "Answer: B" / "Ans - 2" sitting next to a question. */
-const INLINE_ANSWER = /^(?:ans|answer|correct)\s*(?:answer)?\s*[.:\-]?\s*\(?([a-d1-4])\)?/i;
+const INLINE_ANSWER =
+  /^(?:ans|answer|correct\s*(?:answer|option|ans)?)\s*[.:\-–]?\s*\(?([a-dA-D1-4])\)?\s*[.)]?\s*$/i;
+/** The same, but with the answer text trailing it: "Ans. (b) Patna". */
+const INLINE_ANSWER_LOOSE =
+  /^(?:ans|answer|correct\s*(?:answer|option|ans)?)\s*[.:\-–]?\s*\(?([a-dA-D1-4])[).\]]/i;
 /** "12. (b)" / "12-b" / "12 b" inside a trailing answer table. */
-const KEY_PAIR = /(\d{1,3})\s*[.):\-]?\s*\(?([a-dA-D])\)?/g;
+const KEY_PAIR = /(\d{1,3})\s*[.):\-]?\s*\(?([a-dA-D1-4])\)?(?![\w])/g;
+
+/** "SECTION B – ANSWER KEY", "Answers", "Answer key:" on a line of its own. */
+const KEY_HEADING =
+  /^(?:section\s*[a-z]\s*[–—:.\-]\s*)?(?:(answer\s*keys?)|answers?|keys?)\b\s*[:–—.\-]?\s*(.*)$/i;
+/** "SECTION C – EXPLANATIONS", "Solutions", "Detailed solutions". */
+const EXPLANATION_HEADING =
+  /^(?:section\s*[a-z]\s*[–—:.\-]\s*)?(?:explanations?|solutions?|detailed\s+(?:solutions?|explanations?)|answers?\s*with\s*explanations?)\s*[:–—.\-]?\s*$/i;
 
 const LETTERS = ["a", "b", "c", "d"] as const;
 
@@ -43,26 +75,7 @@ function isHindi(line: string) {
   return dev / letters.length > 0.3;
 }
 
-/**
- * Pulls a trailing answer key ("ANSWER KEY  1.(b) 2.(d) ...") off the end of
- * the document. Returns question number -> option letter.
- */
-function parseAnswerKeyBlock(text: string): Map<number, string> {
-  const found = new Map<number, string>();
-  const marker = /answer\s*key|answers?\s*[:\-]/i.exec(text);
-  if (!marker) return found;
-
-  const tail = text.slice(marker.index);
-  for (const m of tail.matchAll(KEY_PAIR)) {
-    const n = Number(m[1]);
-    const letter = m[2].toLowerCase();
-    // A key lists each number once; later repeats are page numbers, not answers.
-    if (!found.has(n) && n > 0 && n <= 500) found.set(n, letter);
-  }
-  return found;
-}
-
-/** Normalises "b" or "2" to the 1-based option number the importer expects. */
+/** Normalises "b", "B" or "2" to the 1-based option number the importer wants. */
 function toCorrectValue(raw: string | undefined): string {
   if (!raw) return "";
   const v = raw.trim().toLowerCase();
@@ -70,6 +83,296 @@ function toCorrectValue(raw: string | undefined): string {
   if (asLetter >= 0) return String(asLetter + 1);
   if (/^[1-4]$/.test(v)) return v;
   return "";
+}
+
+function matchQuestionStart(line: string) {
+  const m = QUESTION_START.exec(line) ?? QUESTION_START_BARE.exec(line);
+  if (!m) return null;
+  return { hasQ: Boolean(m[1]), number: Number(m[2]), rest: (m[3] ?? "").trim() };
+}
+
+/**
+ * Drops the running header or footer that repeats on every page.
+ *
+ * Page furniture lands between a question's last option and the next
+ * question, so left in place it is silently appended to an answer — the kind
+ * of error nobody spots until a student reads "Liver BPSC CCE | Day 1 Page 2"
+ * as an option. Anything that looks like a question or an option is never
+ * dropped, however often it repeats.
+ */
+function stripRunningHeaders(lines: string[]): string[] {
+  const key = (l: string) =>
+    l
+      .replace(/\s*(?:page\s*)?\d{1,4}(?:\s*(?:of|\/)\s*\d{1,4})?\s*$/i, "")
+      .trim()
+      .toLowerCase();
+
+  const counts = new Map<string, number>();
+  for (const line of lines) {
+    if (line.length > 120) continue;
+    counts.set(key(line), (counts.get(key(line)) ?? 0) + 1);
+  }
+
+  return lines.filter((line) => {
+    if (line.length > 120) return true;
+    if (matchQuestionStart(line) || OPTION_START.test(line)) return true;
+    const k = key(line);
+    if (k.length < 8) return true;
+    return (counts.get(k) ?? 0) < 3;
+  });
+}
+
+/**
+ * Splits the document into the questions, the answer key and the worked
+ * solutions. A paper that carries none of those headings is all questions,
+ * which is what the earlier parser assumed of every file.
+ */
+function splitSections(lines: string[]) {
+  const questions: string[] = [];
+  const keyLines: string[] = [];
+  const explanations: string[] = [];
+
+  let region = questions;
+  let sawKeyHeading = false;
+
+  for (const line of lines) {
+    if (EXPLANATION_HEADING.test(line)) {
+      region = explanations;
+      continue;
+    }
+
+    // A key heading often carries the first few pairs on the same line.
+    const keyHead = region === explanations ? null : asKeyHeading(line);
+    if (keyHead !== null && !matchQuestionStart(line)) {
+      region = keyLines;
+      sawKeyHeading = true;
+      if (keyHead) keyLines.push(keyHead);
+      continue;
+    }
+
+    region.push(line);
+  }
+
+  return { questions, keyLines, explanations, sawKeyHeading };
+}
+
+/**
+ * Decides whether a line opens the answer-key section, returning whatever
+ * pairs it already carries.
+ *
+ * "Answer: 2" sitting under a question says much the same words as the
+ * heading "ANSWERS" but means something quite different, and reading it as a
+ * heading throws away every answer in the paper. A heading either names
+ * itself a key, stands alone, or is followed by a run of pairs.
+ */
+function asKeyHeading(line: string): string | null {
+  if (INLINE_ANSWER.test(line) || INLINE_ANSWER_LOOSE.test(line)) return null;
+
+  const m = KEY_HEADING.exec(line);
+  if (!m) return null;
+
+  const rest = (m[2] ?? "").trim();
+  if (m[1] || rest.length === 0) return rest;
+  return [...rest.matchAll(KEY_PAIR)].length >= 3 ? rest : null;
+}
+
+/** Reads "1 C Lothal" / "1.(b)" / "1-b" rows into question number -> letter. */
+function parseAnswerKey(text: string): Map<number, string> {
+  const found = new Map<number, string>();
+  for (const m of text.matchAll(KEY_PAIR)) {
+    const n = Number(m[1]);
+    // A key lists each number once; later repeats are page numbers, not answers.
+    if (!found.has(n) && n > 0 && n <= 500) found.set(n, m[2].toLowerCase());
+  }
+  return found;
+}
+
+/**
+ * Reads the worked-solutions section: "Q1. C. Lothal" followed by the prose.
+ *
+ * Worth the effort because an explanation is the one field an admin cannot
+ * reasonably retype for forty questions, and the paper already has it.
+ */
+function parseExplanations(lines: string[]) {
+  const out = new Map<number, { letter?: string; text: string }>();
+
+  let number: number | null = null;
+  let letter: string | undefined;
+  let body: string[] = [];
+
+  const flush = () => {
+    if (number === null) return;
+    const text = body.join(" ").trim();
+    if (letter || text) out.set(number, { letter, text });
+  };
+
+  for (const line of lines) {
+    const start = matchQuestionStart(line);
+    if (start) {
+      flush();
+      number = start.number;
+      letter = undefined;
+      body = [];
+
+      // "Q1. C. Lothal" — the restated answer, not the explanation itself.
+      const head = start.rest ? OPTION_START.exec(start.rest) : null;
+      if (head) letter = head[1].toLowerCase();
+      else if (start.rest) body.push(start.rest);
+      continue;
+    }
+
+    if (number === null) continue;
+
+    if (letter === undefined && body.length === 0) {
+      const head = OPTION_START.exec(line);
+      if (head) {
+        letter = head[1].toLowerCase();
+        continue;
+      }
+    }
+    body.push(line);
+  }
+  flush();
+
+  return out;
+}
+
+/**
+ * Splits "A. Harappa B. Mohenjo-daro C. Lothal D. Kalibangan" into its parts.
+ *
+ * Only acts on a run of at least three markers in ascending order, so a stem
+ * that happens to contain "A." mid-sentence is left alone.
+ */
+function splitInlineOptions(line: string) {
+  const marks: { letter: string; from: number; to: number }[] = [];
+  INLINE_OPTION_MARKERS.lastIndex = 0;
+  for (const m of line.matchAll(INLINE_OPTION_MARKERS)) {
+    const raw = m[1].toLowerCase();
+    const letter = /[1-4]/.test(raw) ? LETTERS[Number(raw) - 1] : raw;
+    const at = m.index ?? 0;
+    marks.push({
+      letter,
+      from: at + (/^[\s|•]/.test(m[0]) ? 1 : 0),
+      to: at + m[0].length,
+    });
+  }
+
+  const run: typeof marks = [];
+  for (const mark of marks) {
+    const expected = LETTERS[run.length];
+    if (mark.letter === expected) run.push(mark);
+    else break;
+  }
+  if (run.length < 3) return null;
+
+  const prefix = line.slice(0, run[0].from).trim();
+  const parts = run.map((mark, i) => ({
+    letter: mark.letter,
+    text: line.slice(mark.to, run[i + 1]?.from ?? line.length).trim(),
+  }));
+
+  if (parts.some((p) => p.text.length === 0)) return null;
+  return { prefix, parts };
+}
+
+type Block = { number: number; lines: string[] };
+
+/**
+ * Groups the question section into one block per question.
+ *
+ * The hard part is that a bare "2." is ambiguous: it is the next question in
+ * one paper and the second option — or the second item of a list inside a
+ * stem — in another. Two things settle it. A paper that writes "Q1." writes
+ * "Q2." as well, so once any question carries the prefix, a bare number never
+ * starts one. Failing that, a question is only over once its options have
+ * been seen, so a number appearing before them is part of the stem.
+ */
+function toBlocks(lines: string[]): Block[] {
+  const starts = lines.map(matchQuestionStart);
+  const prefixed = starts.some((s) => s?.hasQ);
+
+  const blocks: Block[] = [];
+  let current: Block | null = null;
+  let sawOption = false;
+
+  lines.forEach((line, i) => {
+    const start = starts[i];
+    const isNew =
+      start !== null &&
+      (current === null ||
+        (prefixed ? start.hasQ : sawOption && start.number > current.number));
+
+    if (start && isNew) {
+      if (current) blocks.push(current);
+      current = { number: start.number, lines: start.rest ? [start.rest] : [] };
+      sawOption = start.rest ? Boolean(splitInlineOptions(start.rest)) : false;
+      return;
+    }
+
+    if (!current) return;
+    current.lines.push(line);
+    if (OPTION_START.test(line) || splitInlineOptions(line)) sawOption = true;
+  });
+  if (current) blocks.push(current);
+
+  return blocks;
+}
+
+/** Pulls the stem, the four options and any adjacent answer out of one block. */
+function readBlock(block: Block, numeric: boolean) {
+  const stem: string[] = [];
+  const options: Partial<Record<string, string>> = {};
+  let inlineAnswer: string | undefined;
+  let lastLetter: string | null = null;
+
+  const take = (letter: string, text: string) => {
+    lastLetter = letter;
+    options[letter] = text;
+  };
+
+  for (const line of block.lines) {
+    const exact = INLINE_ANSWER.exec(line) ?? INLINE_ANSWER_LOOSE.exec(line);
+    if (exact) {
+      inlineAnswer = exact[1];
+      lastLetter = null;
+      continue;
+    }
+
+    const inline = splitInlineOptions(line);
+    if (inline) {
+      if (inline.prefix) {
+        if (lastLetter) options[lastLetter] = `${options[lastLetter] ?? ""} ${inline.prefix}`.trim();
+        else stem.push(inline.prefix);
+      }
+      for (const part of inline.parts) take(part.letter, part.text);
+      continue;
+    }
+
+    const opt = OPTION_START.exec(line);
+    if (opt) {
+      take(opt[1].toLowerCase(), opt[2].trim());
+      continue;
+    }
+
+    if (numeric) {
+      const num = OPTION_START_NUMERIC.exec(line);
+      // Numbered options are accepted only in order, so an enumerated list
+      // inside a stem cannot pass itself off as the answer choices.
+      if (num && LETTERS[Number(num[1]) - 1] === LETTERS[Object.keys(options).length]) {
+        take(LETTERS[Number(num[1]) - 1], num[2].trim());
+        continue;
+      }
+    }
+
+    if (lastLetter) {
+      // A wrapped option line belongs to the option above it.
+      options[lastLetter] = `${options[lastLetter] ?? ""} ${line}`.trim();
+    } else {
+      stem.push(line);
+    }
+  }
+
+  return { stem, options, inlineAnswer };
 }
 
 /**
@@ -80,32 +383,26 @@ export function parseQuestionsFromText(
   text: string,
   defaults: { subject?: string } = {},
 ): PdfExtraction {
-  const answerKey = parseAnswerKeyBlock(text);
+  const cleaned = stripRunningHeaders(
+    text
+      .split("\n")
+      .map((l) => l.replace(/\s+/g, " ").trim())
+      .filter((l) => l.length > 0 && !NOISE.test(l)),
+  );
 
-  const lines = text
-    .split("\n")
-    .map((l) => l.replace(/\s+/g, " ").trim())
-    .filter((l) => l.length > 0 && !NOISE.test(l));
+  const { questions, keyLines, explanations, sawKeyHeading } = splitSections(cleaned);
 
-  type Block = { number: number; lines: string[] };
-  const blocks: Block[] = [];
-  let current: Block | null = null;
+  /*
+    Without a heading the key may still be sitting at the foot of the paper,
+    so fall back to scanning the whole document for it rather than losing
+    every answer.
+  */
+  const answerKey = parseAnswerKey(
+    sawKeyHeading ? keyLines.join("\n") : afterAnswerMarker(cleaned.join("\n")),
+  );
+  const explained = parseExplanations(explanations);
 
-  for (const line of lines) {
-    const start = QUESTION_START.exec(line);
-    // "1." also begins a sub-point inside a stem, so only treat it as a new
-    // question when it is not a bare numbered list item mid-block.
-    const looksLikeNewQuestion =
-      start && (/^Q/i.test(line) || current === null || current.lines.length > 3);
-
-    if (start && looksLikeNewQuestion) {
-      if (current) blocks.push(current);
-      current = { number: Number(start[1]), lines: start[2] ? [start[2]] : [] };
-    } else if (current) {
-      current.lines.push(line);
-    }
-  }
-  if (current) blocks.push(current);
+  const blocks = toBlocks(questions);
 
   if (blocks.length === 0) {
     return {
@@ -122,38 +419,25 @@ export function parseQuestionsFromText(
   let answersFound = 0;
 
   for (const block of blocks) {
-    const stem: string[] = [];
-    const options: Partial<Record<string, string>> = {};
-    let inlineAnswer: string | undefined;
-    let lastLetter: string | null = null;
+    let read = readBlock(block, false);
 
-    for (const line of block.lines) {
-      const ans = INLINE_ANSWER.exec(line);
-      if (ans) {
-        inlineAnswer = ans[1];
-        lastLetter = null;
-        continue;
-      }
-
-      const opt = OPTION_START.exec(line);
-      if (opt) {
-        lastLetter = opt[1].toLowerCase();
-        options[lastLetter] = opt[2].trim();
-      } else if (lastLetter) {
-        // A wrapped option line belongs to the option above it.
-        options[lastLetter] = `${options[lastLetter] ?? ""} ${line}`.trim();
-      } else {
-        stem.push(line);
-      }
+    // Letters first, numbers only as a fallback: trying both at once lets a
+    // numbered list inside a stem overwrite a perfectly good option.
+    if (!LETTERS.every((l) => (read.options[l] ?? "").length > 0)) {
+      const retry = readBlock(block, true);
+      if (LETTERS.every((l) => (retry.options[l] ?? "").length > 0)) read = retry;
     }
 
-    const haveAll = LETTERS.every((l) => (options[l] ?? "").length > 0);
-    if (!haveAll || stem.length === 0) continue;
+    const { stem, options, inlineAnswer } = read;
+    if (!LETTERS.every((l) => (options[l] ?? "").length > 0) || stem.length === 0) continue;
 
     const english = stem.filter((l) => !isHindi(l)).join(" ").trim();
     const hindi = stem.filter((l) => isHindi(l)).join(" ").trim();
 
-    const correct = toCorrectValue(inlineAnswer ?? answerKey.get(block.number));
+    const solution = explained.get(block.number);
+    const correct = toCorrectValue(
+      inlineAnswer ?? answerKey.get(block.number) ?? solution?.letter,
+    );
     if (correct) answersFound += 1;
 
     rows.push({
@@ -164,7 +448,7 @@ export function parseQuestionsFromText(
       option3: options.c,
       option4: options.d,
       correct,
-      explanation: "",
+      explanation: solution?.text ?? "",
       subject: defaults.subject ?? "",
       difficulty: "MEDIUM",
     });
@@ -177,11 +461,19 @@ export function parseQuestionsFromText(
       answersFound: 0,
       fatal:
         `Found ${blocks.length} question(s) in that PDF but could not read four ` +
-        "options for any of them. Check the layout, or use the CSV template.",
+        "options for any of them. Each option needs to start on its own line or " +
+        'be marked clearly — "A. Delhi", "(a) Delhi" and "1. Delhi" all work. ' +
+        "If the paper is laid out in columns or tables, use the CSV template instead.",
     };
   }
 
   return { rows, questionsFound: rows.length, answersFound };
+}
+
+/** Everything from the first "answer key"-ish marker onwards, or nothing. */
+function afterAnswerMarker(text: string) {
+  const marker = /answer\s*key|answers?\s*[:\-]/i.exec(text);
+  return marker ? text.slice(marker.index) : "";
 }
 
 /** Extracts the text layer of a PDF and parses it into importer rows. */
