@@ -1,8 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   AlertTriangle,
+  ArrowLeft,
   Check,
   FileUp,
   Loader2,
@@ -20,6 +22,8 @@ type TestRow = {
   id: string;
   title: string;
   stage: string;
+  seriesId: string;
+  seriesTitle: string;
   questionCount: number;
   isFree: boolean;
 };
@@ -65,14 +69,24 @@ const blankDraft: Draft = {
 /** Subjects come from the database, so the screen is told about them. */
 export type SubjectOption = { id: string; name: string };
 
-export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
+type SeriesOption = { id: string; title: string; slug: string; isPublished: boolean };
+
+export function QuestionsManager({
+  subjects,
+  initialTestId = "",
+}: {
+  subjects: SubjectOption[];
+  /** The test named in the URL, so a link from the series page lands on it. */
+  initialTestId?: string;
+}) {
   const subjectOptions = [
     { value: "", label: "— No subject —" },
     ...subjects.map((s) => ({ value: s.id, label: s.name })),
   ];
 
   const [tests, setTests] = useState<TestRow[]>([]);
-  const [testId, setTestId] = useState("");
+  const [seriesList, setSeriesList] = useState<SeriesOption[]>([]);
+  const [testId, setTestId] = useState(initialTestId);
   const [questions, setQuestions] = useState<QuestionRow[]>([]);
   const [loadingTests, setLoadingTests] = useState(true);
   const [loadingQuestions, setLoadingQuestions] = useState(false);
@@ -87,7 +101,12 @@ export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "Could not load tests.");
       setTests(body.tests);
-      setTestId((current) => current || body.tests[0]?.id || "");
+      setSeriesList(body.series ?? []);
+      setTestId((current) => {
+        // An id from the URL wins, but only if that test still exists.
+        if (current && body.tests.some((t: TestRow) => t.id === current)) return current;
+        return body.tests[0]?.id ?? "";
+      });
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not load tests.");
     } finally {
@@ -159,21 +178,58 @@ export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
     await Promise.all([loadQuestions(), loadTests()]);
   }
 
-  // Group tests by stage for a readable picker.
-  const grouped = tests.reduce<Record<string, TestRow[]>>((acc, t) => {
-    (acc[t.stage] ||= []).push(t);
-    return acc;
-  }, {});
+  /*
+    Grouped by series rather than by stage: a flat list of every test on the
+    site is no help in finding the one you just clicked. Grouping is keyed by
+    id, not title, because two series may share a name — this project has two
+    called "BPSC" — and merging them would hide half the tests in plain sight.
+  */
+  const grouped = seriesList
+    .map((series) => {
+      const sameName = seriesList.filter((o) => o.title === series.title).length > 1;
+      return {
+        key: series.id,
+        // Only spell out the slug when the bare title would be ambiguous.
+        label:
+          series.title +
+          (sameName ? ` · /${series.slug}` : "") +
+          (series.isPublished ? "" : " — draft"),
+        rows: tests.filter((t) => t.seriesId === series.id),
+      };
+    })
+    .filter((group) => group.rows.length > 0);
+
+  const orphans = tests.filter((t) => !seriesList.some((o) => o.id === t.seriesId));
+  if (orphans.length > 0) {
+    grouped.push({ key: "none", label: "Not in a series", rows: orphans });
+  }
+
+  /** Keeps the chosen test in the URL so Back, reload and sharing all work. */
+  function chooseTest(id: string) {
+    setTestId(id);
+    const url = new URL(window.location.href);
+    url.searchParams.set("test", id);
+    window.history.replaceState(null, "", url);
+  }
 
   return (
     <div className="mx-auto max-w-5xl">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-3xl font-extrabold tracking-tight text-ink-900">
-            Questions
+          <Link
+            href="/admin/series"
+            className="inline-flex items-center gap-1.5 text-sm font-semibold text-ink-500 hover:text-ink-900"
+          >
+            <ArrowLeft className="size-4" />
+            Series & tests
+          </Link>
+          <h1 className="mt-2 font-display text-3xl font-extrabold tracking-tight text-ink-900">
+            {selectedTest ? selectedTest.title : "Questions"}
           </h1>
           <p className="mt-2 text-ink-500">
-            Add questions one at a time, or bulk import hundreds from a spreadsheet.
+            {selectedTest
+              ? `In ${selectedTest.seriesTitle}. Add questions one at a time, or import a file.`
+              : "Add questions one at a time, or bulk import hundreds from a spreadsheet."}
           </p>
         </div>
         <div className="flex gap-2">
@@ -209,12 +265,12 @@ export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
           <select
             id="testPicker"
             value={testId}
-            onChange={(e) => setTestId(e.target.value)}
+            onChange={(e) => chooseTest(e.target.value)}
             className="mt-1.5 h-11 w-full rounded-xl border border-ink-200 bg-white px-4 text-[15px] text-ink-900 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
           >
-            {Object.entries(grouped).map(([stage, rows]) => (
-              <optgroup key={stage} label={stage}>
-                {rows.map((t) => (
+            {grouped.map((group) => (
+              <optgroup key={group.key} label={group.label}>
+                {group.rows.map((t) => (
                   <option key={t.id} value={t.id}>
                     {t.title} ({t.questionCount} questions)
                   </option>
@@ -246,8 +302,23 @@ export function QuestionsManager({ subjects }: { subjects: SubjectOption[] }) {
           <div className="rounded-3xl border border-dashed border-ink-300 bg-white py-16 text-center">
             <p className="font-semibold text-ink-700">No questions in this test yet</p>
             <p className="mt-1 text-sm text-ink-500">
-              Use Bulk import to add a whole spreadsheet at once.
+              Bring in a CSV, Excel or PDF file, or write them one at a time.
             </p>
+            <div className="mt-5 flex flex-wrap justify-center gap-2">
+              <Button onClick={() => setImporting(true)} disabled={!testId}>
+                <FileUp className="size-4" />
+                Import a file
+              </Button>
+              <Button
+                variant="white"
+                className="border border-ink-200"
+                onClick={() => setDraft({ ...blankDraft })}
+                disabled={!testId}
+              >
+                <Plus className="size-4" />
+                Add one question
+              </Button>
+            </div>
           </div>
         ) : (
           questions.map((q, i) => (

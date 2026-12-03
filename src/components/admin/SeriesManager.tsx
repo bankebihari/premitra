@@ -8,6 +8,7 @@ import {
   ChevronRight,
   Clock,
   FileQuestion,
+  FileUp,
   Loader2,
   Pencil,
   Plus,
@@ -17,6 +18,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Banner, TextArea, TextInput, Toggle } from "./FormControls";
+import { ImportDialog } from "./ImportDialog";
 
 type SeriesRow = {
   id: string;
@@ -94,6 +96,13 @@ export function SeriesManager() {
   const [exams, setExams] = useState<ExamOption[]>([]);
   const [seriesDraft, setSeriesDraft] = useState<SeriesDraft | null>(null);
   const [testDraft, setTestDraft] = useState<TestDraft | null>(null);
+  /*
+    Questions are loaded into a test from here rather than only on the
+    Questions screen. Filling a new test was three screens of hunting: save
+    the test, go to Questions, find it again in a list of every test in every
+    series. The file is what the admin actually has in their hand.
+  */
+  const [importTarget, setImportTarget] = useState<TestRow | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -327,12 +336,24 @@ export function SeriesManager() {
                               </p>
                             </div>
 
-                            <div className="flex shrink-0 gap-2">
+                            <div className="flex shrink-0 flex-wrap gap-2">
+                              <button
+                                type="button"
+                                onClick={() => setImportTarget(test)}
+                                className={
+                                  test.questionCount === 0
+                                    ? "inline-flex items-center gap-1.5 rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
+                                    : "inline-flex items-center gap-1.5 rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-600 hover:bg-ink-50"
+                                }
+                              >
+                                <FileUp className="size-3.5" />
+                                {test.questionCount === 0 ? "Add questions" : "Import"}
+                              </button>
                               <Link
-                                href="/admin/questions"
+                                href={`/admin/questions?test=${test.id}`}
                                 className="rounded-lg border border-ink-200 px-3 py-1.5 text-xs font-semibold text-ink-600 hover:bg-ink-50"
                               >
-                                Questions
+                                {test.questionCount === 0 ? "Open" : "Questions"}
                               </Link>
                               <button
                                 type="button"
@@ -395,10 +416,24 @@ export function SeriesManager() {
         <TestDialog
           draft={testDraft}
           onClose={() => setTestDraft(null)}
-          onSaved={() => {
+          onSaved={(created) => {
             setTestDraft(null);
             load();
+            // A new test is empty and unusable until it has questions, so the
+            // importer opens on the back of creating one. Editing an existing
+            // test leaves it alone.
+            if (created) setImportTarget(created);
           }}
+        />
+      )}
+
+      {importTarget && (
+        <ImportDialog
+          testId={importTarget.id}
+          testTitle={importTarget.title}
+          existingCount={importTarget.questionCount}
+          onClose={() => setImportTarget(null)}
+          onImported={load}
         />
       )}
     </div>
@@ -572,7 +607,8 @@ function TestDialog({
 }: {
   draft: TestDraft;
   onClose: () => void;
-  onSaved: () => void;
+  /** Called with the new test when one was created, and bare when edited. */
+  onSaved: (created?: TestRow) => void;
 }) {
   const [form, setForm] = useState(draft);
   const [saving, setSaving] = useState(false);
@@ -603,7 +639,10 @@ function TestDialog({
       setFields(body.fields ?? {});
       return;
     }
-    onSaved();
+
+    onSaved(
+      id ? undefined : ({ ...form, id: String(body.id), questionCount: 0 } as TestRow),
+    );
   }
 
   return (
