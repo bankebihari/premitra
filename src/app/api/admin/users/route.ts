@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import bcrypt from "bcryptjs";
 import { dbConnect } from "@/lib/mongodb";
 import { User } from "@/models/User";
+import { Subscription } from "@/models/Subscription";
 import { adminCreateUserSchema, fieldErrors } from "@/lib/validation";
 import { guardAdminApi } from "@/lib/session";
 
@@ -41,6 +42,29 @@ export async function GET(request: Request) {
       User.countDocuments(filter),
     ]);
 
+    /*
+      Who currently holds access, in one query for the whole page. The list is
+      where an admin decides whether to grant somebody access, and that
+      decision is unsafe without knowing whether they already have it — the
+      grant stacks, so a careless second grant quietly doubles the period.
+    */
+    const now = new Date();
+    const live = await Subscription.find({
+      userId: { $in: users.map((u) => u._id) },
+      status: "ACTIVE",
+      expiresAt: { $gt: now },
+    })
+      .sort({ expiresAt: -1 })
+      .select("userId planName expiresAt")
+      .lean();
+
+    const accessByUser = new Map<string, (typeof live)[number]>();
+    for (const row of live) {
+      // Sorted by expiry, so the first one seen for a user is the furthest out.
+      const key = String(row.userId);
+      if (!accessByUser.has(key)) accessByUser.set(key, row);
+    }
+
     return NextResponse.json({
       users: users.map((u) => ({
         id: String(u._id),
@@ -53,6 +77,12 @@ export async function GET(request: Request) {
         createdByAdmin: u.createdByAdmin,
         lastLoginAt: u.lastLoginAt,
         createdAt: u.createdAt,
+        access: (() => {
+          const row = accessByUser.get(String(u._id));
+          return row
+            ? { planName: row.planName, expiresAt: row.expiresAt }
+            : null;
+        })(),
       })),
       total,
       page,

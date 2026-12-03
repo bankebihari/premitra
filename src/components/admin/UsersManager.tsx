@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import {
   AlertCircle,
   Ban,
+  BadgeCheck,
   KeyRound,
   Loader2,
   Search,
@@ -14,6 +15,7 @@ import {
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { CreateUserDialog } from "./CreateUserDialog";
+import { GrantAccessDialog, type GrantTarget } from "./GrantAccessDialog";
 
 type Row = {
   id: string;
@@ -26,6 +28,8 @@ type Row = {
   createdByAdmin: boolean;
   lastLoginAt: string | null;
   createdAt: string;
+  /** The live subscription, if they have one — null means no access today. */
+  access: { planName: string; expiresAt: string } | null;
 };
 
 export function UsersManager() {
@@ -38,6 +42,7 @@ export function UsersManager() {
   const [error, setError] = useState<string | null>(null);
   const [dialogOpen, setDialogOpen] = useState(params.get("new") === "1");
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [grantTarget, setGrantTarget] = useState<GrantTarget | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -205,6 +210,16 @@ export function UsersManager() {
                     {row.email}
                     {row.phone ? ` · ${row.phone}` : ""}
                   </p>
+                  {row.access && (
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      {row.access.planName} until{" "}
+                      {new Date(row.access.expiresAt).toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </p>
+                  )}
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
@@ -212,6 +227,29 @@ export function UsersManager() {
                     <Loader2 className="size-4 animate-spin text-ink-400" />
                   ) : (
                     <>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setGrantTarget({
+                            id: row.id,
+                            name: row.name,
+                            email: row.email,
+                            access: row.access,
+                          })
+                        }
+                        title={
+                          row.access
+                            ? "Extend their access"
+                            : "Give access without a payment"
+                        }
+                        className={`grid size-9 place-items-center rounded-xl border transition-colors ${
+                          row.access
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "border-ink-200 text-ink-500 hover:bg-ink-50 hover:text-ink-800"
+                        }`}
+                      >
+                        <BadgeCheck className="size-4" />
+                      </button>
                       <button
                         type="button"
                         onClick={() => resetPassword(row)}
@@ -269,6 +307,13 @@ export function UsersManager() {
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
         onCreated={load}
+      />
+
+      <GrantAccessDialog
+        key={grantTarget?.id ?? "none"}
+        target={grantTarget}
+        onClose={() => setGrantTarget(null)}
+        onGranted={load}
       />
     </div>
   );

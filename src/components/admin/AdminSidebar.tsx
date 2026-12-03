@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { signOut } from "next-auth/react";
 import {
+  BadgeCheck,
   BookOpen,
   CreditCard,
   FileQuestion,
@@ -25,6 +26,7 @@ const nav = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
   { href: "/admin/requests", label: "Payment requests", icon: Receipt },
   { href: "/admin/users", label: "Users", icon: Users },
+  { href: "/admin/subscriptions", label: "Subscriptions", icon: BadgeCheck },
   { href: "/admin/series", label: "Series", icon: BookOpen },
   { href: "/admin/questions", label: "Questions", icon: FileQuestion },
   { href: "/admin/syllabus", label: "Exams & syllabus", icon: GraduationCap },
