@@ -1,63 +1,63 @@
-import { randomUUID } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { dbConnect } from "@/lib/mongodb";
+import { PaymentProof } from "@/models/PaymentProof";
 
 /**
- * Payment proofs are written to `uploads/` at the project root — outside
- * `public/`, so they are never served statically. They are readable only
- * through /api/uploads, which checks the session first.
+ * Payment proofs are stored in the database, not on disk.
  *
- * On a serverless host (Vercel) the filesystem is ephemeral; move this to S3
- * or Cloudinary before deploying there. Everything else stays the same because
- * only `savePaymentProof` and the read route touch the filesystem.
+ * The filesystem version of this worked locally and failed on the deployed
+ * site: a serverless function's filesystem is read-only apart from /tmp, so
+ * `mkdir` threw and a student who attached a screenshot got "Could not save
+ * the file" and could not submit their payment at all.
+ *
+ * Stored proofs are addressed as `db/<id>` and are readable only through
+ * /api/uploads, which checks the session first. Paths written by the older
+ * filesystem version still resolve, so existing requests keep working.
  */
 export const UPLOAD_ROOT = path.join(process.cwd(), "uploads");
-const PROOF_DIR = "payment-proofs";
 
 export const MAX_PROOF_BYTES = 5 * 1024 * 1024; // 5 MB
 
-const ALLOWED: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-  "application/pdf": "pdf",
-};
+const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp", "application/pdf"]);
 
 export type SaveResult =
   | { ok: true; relativePath: string }
   | { ok: false; error: string };
 
-export async function savePaymentProof(file: File): Promise<SaveResult> {
+export async function savePaymentProof(file: File, userId: string): Promise<SaveResult> {
   if (file.size === 0) return { ok: false, error: "The file is empty." };
   if (file.size > MAX_PROOF_BYTES) {
     return { ok: false, error: "File must be 5 MB or smaller." };
   }
-
-  const extension = ALLOWED[file.type];
-  if (!extension) {
+  if (!ALLOWED.has(file.type)) {
     return { ok: false, error: "Upload a JPG, PNG, WebP image or a PDF." };
   }
 
-  // Filename is generated, never derived from user input, so a crafted name
-  // cannot traverse out of the upload directory.
-  const name = `${Date.now()}-${randomUUID()}.${extension}`;
-  const relativePath = `${PROOF_DIR}/${name}`;
-  const absoluteDir = path.join(UPLOAD_ROOT, PROOF_DIR);
-
   try {
-    await mkdir(absoluteDir, { recursive: true });
-    const bytes = Buffer.from(await file.arrayBuffer());
-    await writeFile(path.join(absoluteDir, name), bytes);
-    return { ok: true, relativePath };
+    await dbConnect();
+    const created = await PaymentProof.create({
+      userId,
+      contentType: file.type,
+      size: file.size,
+      data: Buffer.from(await file.arrayBuffer()),
+    });
+    // Keeps the /api/uploads/<path> URL shape the admin screen already uses.
+    return { ok: true, relativePath: `db/${String(created._id)}` };
   } catch (error) {
-    console.error("[uploads] write failed:", error);
+    console.error("[uploads] store failed:", error);
     return { ok: false, error: "Could not save the file. Please try again." };
   }
 }
 
+/** The stored id for a `db/<id>` path, or null for a legacy disk path. */
+export function proofIdFromPath(relativePath: string): string | null {
+  const match = /^db\/([a-f0-9]{24})$/i.exec(relativePath);
+  return match ? match[1] : null;
+}
+
 /**
- * Resolves a stored relative path to an absolute one, refusing anything that
- * escapes UPLOAD_ROOT.
+ * Resolves a legacy on-disk path to an absolute one, refusing anything that
+ * escapes UPLOAD_ROOT. Only used for proofs uploaded before the move.
  */
 export function resolveUploadPath(relativePath: string): string | null {
   const absolute = path.resolve(UPLOAD_ROOT, relativePath);

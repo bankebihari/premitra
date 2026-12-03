@@ -88,7 +88,7 @@ export async function POST(request: Request) {
 
     let proofPath: string | null = null;
     if (proof instanceof File && proof.size > 0) {
-      const saved = await savePaymentProof(proof);
+      const saved = await savePaymentProof(proof, session.user.id);
       if (!saved.ok) {
         return NextResponse.json(
           { error: saved.error, fields: { proof: saved.error } },
