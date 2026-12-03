@@ -56,7 +56,13 @@ export async function GET(_req: Request, ctx: RouteContext<"/api/uploads/[...pat
     // Current storage: bytes in the database.
     const proofId = proofIdFromPath(relativePath);
     if (proofId) {
-      const proof = await PaymentProof.findById(proofId).lean();
+      /*
+        Deliberately not .lean(). A lean read hands back the raw BSON Binary
+        rather than a Buffer, and new Uint8Array(Binary) is silently empty, so
+        every proof would be served as a valid 200 with zero bytes — an empty
+        box in the admin panel with nothing in the logs to explain it.
+      */
+      const proof = await PaymentProof.findById(proofId);
       if (!proof) return NextResponse.json({ error: "File missing." }, { status: 404 });
 
       return new NextResponse(new Uint8Array(proof.data), {

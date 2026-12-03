@@ -2,24 +2,32 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { AlertCircle, FileCheck2, Loader2, TicketPercent, Upload, X } from "lucide-react";
+import { AlertCircle, FileCheck2, Loader2, Upload, X } from "lucide-react";
 import { Button } from "@/components/ui/Button";
 import { Field } from "@/components/auth/Field";
+import type { AppliedCoupon } from "@/components/checkout/CheckoutPanel";
 
-type AppliedCoupon = {
-  code: string;
-  description: string;
-  discountAmount: number;
-  finalAmount: number;
-};
-
+/*
+  The coupon is owned by CheckoutPanel, not by this form. It has to be settled
+  in step 1, before the student is told what to pay, so this form only reports
+  the result of that decision back to the server.
+*/
 export function CheckoutForm({
   planSlug,
   planPrice,
+  payable,
+  coupon,
+  unappliedCoupon,
+  onUnappliedCoupon,
   defaultPayerName,
 }: {
   planSlug: string;
   planPrice: number;
+  payable: number;
+  coupon: AppliedCoupon | null;
+  /** True when a code is sitting in the box that was never applied. */
+  unappliedCoupon: boolean;
+  onUnappliedCoupon: () => void;
   defaultPayerName: string;
 }) {
   const router = useRouter();
@@ -29,45 +37,22 @@ export function CheckoutForm({
   const [file, setFile] = useState<File | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const [couponInput, setCouponInput] = useState("");
-  const [coupon, setCoupon] = useState<AppliedCoupon | null>(null);
-  const [couponError, setCouponError] = useState<string | null>(null);
-  const [checkingCoupon, setCheckingCoupon] = useState(false);
-
-  const payable = coupon ? coupon.finalAmount : planPrice;
-
-  async function checkCoupon() {
-    const code = couponInput.trim();
-    if (!code) return;
-    setCheckingCoupon(true);
-    setCouponError(null);
-
-    const res = await fetch("/api/checkout/coupon", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code, planSlug }),
-    });
-    const body = await res.json().catch(() => ({}));
-    setCheckingCoupon(false);
-
-    if (!res.ok) {
-      setCoupon(null);
-      setCouponError(body.error ?? "That code is not valid.");
-      return;
-    }
-    setCoupon(body);
-  }
-
-  function removeCoupon() {
-    setCoupon(null);
-    setCouponInput("");
-    setCouponError(null);
-  }
-
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setFields({});
+
+    /*
+      Only an applied coupon is sent, so a code left sitting in the box would
+      otherwise be dropped in silence and the student would be billed the full
+      price believing their discount had counted. Stop here and say so.
+    */
+    if (unappliedCoupon) {
+      onUnappliedCoupon();
+      setError("Your coupon code has not been applied yet. Check it in step 1 first.");
+      return;
+    }
+
     setPending(true);
 
     const form = new FormData(event.currentTarget);
@@ -100,62 +85,6 @@ export function CheckoutForm({
           <p className="text-sm text-rose-700">{error}</p>
         </div>
       )}
-
-      {/* Coupon */}
-      <div className="rounded-2xl border border-ink-200 bg-ink-50 p-4">
-        {coupon ? (
-          <div className="flex items-start gap-3">
-            <TicketPercent className="mt-0.5 size-5 shrink-0 text-emerald-600" />
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-bold text-ink-900">
-                <code className="font-mono">{coupon.code}</code> applied — you save ₹
-                {coupon.discountAmount}
-              </p>
-              {coupon.description && (
-                <p className="mt-0.5 text-xs text-ink-500">{coupon.description}</p>
-              )}
-              <p className="mt-2 text-sm text-ink-700">
-                Pay <strong className="font-bold">₹{coupon.finalAmount}</strong>{" "}
-                <span className="text-ink-400 line-through">₹{planPrice}</span>
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={removeCoupon}
-              className="grid size-8 shrink-0 place-items-center rounded-lg text-ink-400 hover:bg-white hover:text-ink-700"
-              aria-label="Remove coupon"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        ) : (
-          <>
-            <label htmlFor="couponInput" className="block text-sm font-semibold text-ink-800">
-              Have a coupon code?
-            </label>
-            <div className="mt-1.5 flex gap-2">
-              <input
-                id="couponInput"
-                value={couponInput}
-                onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
-                placeholder="Enter code"
-                className="h-11 min-w-0 flex-1 rounded-xl border border-ink-200 bg-white px-4 font-mono text-sm uppercase text-ink-900 placeholder:font-sans placeholder:normal-case placeholder:text-ink-300 focus:border-brand-500 focus:outline-none focus:ring-4 focus:ring-brand-500/15"
-              />
-              <button
-                type="button"
-                onClick={checkCoupon}
-                disabled={checkingCoupon || !couponInput.trim()}
-                className="h-11 shrink-0 rounded-xl bg-ink-900 px-5 text-sm font-semibold text-white transition-colors hover:bg-ink-800 disabled:opacity-50"
-              >
-                {checkingCoupon ? <Loader2 className="size-4 animate-spin" /> : "Apply"}
-              </button>
-            </div>
-            {couponError && (
-              <p className="mt-1.5 text-xs font-medium text-rose-600">{couponError}</p>
-            )}
-          </>
-        )}
-      </div>
 
       <Field
         label="Name on the payment"
@@ -252,6 +181,12 @@ export function CheckoutForm({
         {pending && <Loader2 className="size-4 animate-spin" />}
         {pending ? "Submitting…" : `Submit for approval · ₹${payable}`}
       </Button>
+
+      {coupon && (
+        <p className="text-center text-xs font-medium text-emerald-700">
+          {coupon.code} applied — ₹{payable} instead of ₹{planPrice}.
+        </p>
+      )}
 
       <p className="text-center text-xs text-ink-400">
         Submitting does not charge you. It tells us to check the payment you have
