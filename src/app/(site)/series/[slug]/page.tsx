@@ -1,6 +1,16 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { Check, Clock, FileQuestion, Layers, Lock, Play, Unlock } from "lucide-react";
+import {
+  Check,
+  CircleCheckBig,
+  Clock,
+  FileQuestion,
+  Layers,
+  Lock,
+  LogIn,
+  Play,
+  Unlock,
+} from "lucide-react";
 import { Section, SectionHeading } from "@/components/site/Section";
 import { CtaBand } from "@/components/site/CtaBand";
 import { PlanGrid } from "@/components/site/PlanGrid";
@@ -9,6 +19,8 @@ import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { getSeriesBySlug } from "@/lib/series";
 import { getPlans } from "@/lib/plans";
+import { auth } from "@/auth";
+import { getAccessState } from "@/lib/access";
 
 /*
   Rendered per request rather than prerendered. A series is published from the
@@ -33,6 +45,25 @@ export default async function SeriesDetailPage({ params }: PageProps<"/series/[s
 
   const plans = await getPlans();
   const freeCount = series.freeTests;
+
+  /*
+    What this page shows depends on who is reading it. A subscriber was
+    being shown a locked test list and a pitch to buy the plan they had
+    already paid for, so access is resolved here and every button below
+    follows from it.
+  */
+  const session = await auth();
+  const viewer = session?.user ?? null;
+  const access = viewer
+    ? await getAccessState(viewer.id, series.id)
+    : { hasAccess: false, subscription: null };
+  const isAdmin = viewer?.role === "ADMIN";
+  const unlockedAll = isAdmin || access.hasAccess;
+
+  // The first test a viewer could actually open, for the hero button.
+  const firstOpenTestId = series.sections
+    .flatMap((sec) => sec.tests)
+    .find((t) => t.questions > 0 && (unlockedAll || (t.free && viewer)))?.id;
 
   return (
     <>
@@ -67,20 +98,53 @@ export default async function SeriesDetailPage({ params }: PageProps<"/series/[s
                 </p>
               ))}
 
+              {unlockedAll && (
+                <p className="mt-7 inline-flex items-center gap-2 rounded-full bg-emerald-500/15 px-4 py-2 text-sm font-semibold text-emerald-300 ring-1 ring-inset ring-emerald-400/30">
+                  <CircleCheckBig className="size-4 shrink-0" />
+                  {isAdmin
+                    ? "Admin access — every test is open to you"
+                    : `${access.subscription?.planName ?? "Your plan"} is active — every test below is unlocked`}
+                </p>
+              )}
+
               <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-                {freeCount > 0 && (
-                  <ButtonLink href="/register" variant="secondary" size="lg">
-                    <Play className="size-4" />
-                    Start {freeCount} free test{freeCount === 1 ? "" : "s"}
-                  </ButtonLink>
+                {unlockedAll ? (
+                  <>
+                    {firstOpenTestId && (
+                      <ButtonLink
+                        href={`/test/${firstOpenTestId}`}
+                        variant="secondary"
+                        size="lg"
+                      >
+                        <Play className="size-4" />
+                        Start the first test
+                      </ButtonLink>
+                    )}
+                    <ButtonLink href="/dashboard" variant="outline-light" size="lg">
+                      Go to your dashboard
+                    </ButtonLink>
+                  </>
+                ) : (
+                  <>
+                    {freeCount > 0 && (
+                      <ButtonLink
+                        href={viewer ? "#tests" : "/register"}
+                        variant="secondary"
+                        size="lg"
+                      >
+                        <Play className="size-4" />
+                        Start {freeCount} free test{freeCount === 1 ? "" : "s"}
+                      </ButtonLink>
+                    )}
+                    <ButtonLink
+                      href="#plans"
+                      variant={freeCount > 0 ? "outline-light" : "secondary"}
+                      size="lg"
+                    >
+                      See pricing
+                    </ButtonLink>
+                  </>
                 )}
-                <ButtonLink
-                  href="#plans"
-                  variant={freeCount > 0 ? "outline-light" : "secondary"}
-                  size="lg"
-                >
-                  See pricing
-                </ButtonLink>
               </div>
             </div>
 
@@ -122,12 +186,16 @@ export default async function SeriesDetailPage({ params }: PageProps<"/series/[s
       </section>
 
       {/* Test list */}
-      <Section>
+      <Section id="tests">
         <Container>
           <SectionHeading
             eyebrow="Test list"
             title="Every test in the series, in the order to take them"
-            description="Tests marked free are open to any registered account. The rest unlock once your subscription is approved."
+            description={
+              unlockedAll
+                ? "Every test here is open to you. Pick one and start — the clock begins when the test opens."
+                : "Tests marked free are open to any registered account. The rest unlock once your subscription is approved."
+            }
           />
 
           {series.sections.length === 0 ? (
@@ -174,10 +242,30 @@ export default async function SeriesDetailPage({ params }: PageProps<"/series/[s
                           </p>
                         </div>
 
-                        {test.free ? (
-                          <ButtonLink href="/register" size="sm" variant="secondary">
-                            <Unlock className="size-3.5" />
-                            Free
+                        {/* One row, four cases: open, log in, buy, or not ready. */}
+                        {unlockedAll || (test.free && viewer) ? (
+                          test.questions > 0 ? (
+                            <ButtonLink
+                              href={`/test/${test.id}`}
+                              size="sm"
+                              variant="primary"
+                            >
+                              <Play className="size-3.5" />
+                              Start test
+                            </ButtonLink>
+                          ) : (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-500">
+                              No questions yet
+                            </span>
+                          )
+                        ) : test.free ? (
+                          <ButtonLink
+                            href={`/login?callbackUrl=${encodeURIComponent(`/test/${test.id}`)}`}
+                            size="sm"
+                            variant="secondary"
+                          >
+                            <LogIn className="size-3.5" />
+                            Log in to start
                           </ButtonLink>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-ink-100 px-3 py-1.5 text-xs font-semibold text-ink-500">
@@ -195,19 +283,21 @@ export default async function SeriesDetailPage({ params }: PageProps<"/series/[s
         </Container>
       </Section>
 
-      {/* Plans */}
-      <Section id="plans" className="border-y border-ink-200 bg-white">
-        <Container>
-          <SectionHeading
-            eyebrow="Unlock the series"
-            title="Choose how long you need"
-            description="One-time payment over WhatsApp. No card stored, nothing renews automatically."
-          />
-          <PlanGrid plans={plans} className="mt-14" />
-        </Container>
-      </Section>
+      {/* Plans — only for someone who still needs one. */}
+      {!unlockedAll && (
+        <Section id="plans" className="border-y border-ink-200 bg-white">
+          <Container>
+            <SectionHeading
+              eyebrow="Unlock the series"
+              title="Choose how long you need"
+              description="One-time payment over WhatsApp. No card stored, nothing renews automatically."
+            />
+            <PlanGrid plans={plans} className="mt-14" />
+          </Container>
+        </Section>
+      )}
 
-      <CtaBand />
+      {!unlockedAll && <CtaBand />}
     </>
   );
 }

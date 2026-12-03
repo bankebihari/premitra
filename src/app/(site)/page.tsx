@@ -19,6 +19,8 @@ import { ButtonLink } from "@/components/ui/Button";
 import { Icon } from "@/components/ui/Icon";
 import { coreFeatures } from "@/content/features";
 import { getPublishedSeries } from "@/lib/series";
+import { auth } from "@/auth";
+import { getAccessState } from "@/lib/access";
 import { scoredSubjects, syllabusMeta } from "@/content/syllabus";
 import { subscribeSteps } from "@/content/plans";
 import { getPlans } from "@/lib/plans";
@@ -33,7 +35,16 @@ import { testimonials } from "@/content/testimonials";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  const [seriesList, plans] = await Promise.all([getPublishedSeries(), getPlans()]);
+  const [seriesList, plans, session] = await Promise.all([
+    getPublishedSeries(),
+    getPlans(),
+    auth(),
+  ]);
+
+  // A signed-in subscriber should not be sold to on their own home page.
+  const viewer = session?.user ?? null;
+  const access = viewer ? await getAccessState(viewer.id) : { hasAccess: false };
+  const subscribed = access.hasAccess || viewer?.role === "ADMIN";
 
   // The front page features the first published series, if there is one.
   const series = seriesList[0];
@@ -50,6 +61,7 @@ export default async function HomePage() {
         freeTestCount={series?.freeTests ?? 0}
         seriesHref={series ? `/series/${series.slug}` : "/series"}
         seriesTitle={series?.title}
+        subscribed={subscribed}
       />
 
       {/* ---------- Featured series ---------- */}
@@ -379,7 +391,7 @@ export default async function HomePage() {
         </Container>
       </Section>
 
-      <CtaBand />
+      {!subscribed && <CtaBand />}
     </>
   );
 }

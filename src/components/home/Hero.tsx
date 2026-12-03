@@ -15,6 +15,8 @@ const journey = ["Learn", "Practice", "Improve", "Succeed"];
 type HeroProps = {
   /** Title of the featured series, when one is published. */
   seriesTitle?: string;
+  /** True when the viewer already has access; they get no sales pitch. */
+  subscribed?: boolean;
   /** Free tests actually published right now; 0 when there are none. */
   freeTestCount?: number;
   /** Where the secondary button goes — a real series, or the index. */
@@ -29,8 +31,15 @@ export function Hero({
   freeTestCount = 0,
   seriesHref = "/series",
   seriesTitle,
+  subscribed = false,
 }: HeroProps) {
-  const assurances = [
+  const assurances = subscribed
+    ? [
+        "Your plan is active",
+        "Every published test unlocked",
+        "No negative marking, like the real paper",
+      ]
+    : [
     freeTestCount > 0
       ? `${freeTestCount} test${freeTestCount === 1 ? "" : "s"} free forever`
       : "Free account, no card required",
@@ -72,10 +81,16 @@ export function Hero({
             </p>
 
             <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/register" variant="primary" size="lg">
-                {freeTestCount > 0
-                  ? `Start with ${freeTestCount} free test${freeTestCount === 1 ? "" : "s"}`
-                  : "Create a free account"}
+              <ButtonLink
+                href={subscribed ? "/dashboard" : "/register"}
+                variant="primary"
+                size="lg"
+              >
+                {subscribed
+                  ? "Go to your tests"
+                  : freeTestCount > 0
+                    ? `Start with ${freeTestCount} free test${freeTestCount === 1 ? "" : "s"}`
+                    : "Create a free account"}
                 <ArrowRight className="size-4" />
               </ButtonLink>
               <ButtonLink

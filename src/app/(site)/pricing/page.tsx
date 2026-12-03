@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MessageCircle, ShieldCheck } from "lucide-react";
+import { CircleCheckBig, MessageCircle, ShieldCheck } from "lucide-react";
 import { PageHero } from "@/components/site/PageHero";
 import { Section, SectionHeading } from "@/components/site/Section";
 import { CtaBand } from "@/components/site/CtaBand";
@@ -9,6 +9,9 @@ import { Container } from "@/components/ui/Container";
 import { ButtonLink } from "@/components/ui/Button";
 import { subscribeSteps } from "@/content/plans";
 import { getPlans } from "@/lib/plans";
+import { auth } from "@/auth";
+import { getAccessState } from "@/lib/access";
+import { getPublishedSeries } from "@/lib/series";
 import { faqGroups } from "@/content/faq";
 import { site, whatsappLink } from "@/content/site";
 
@@ -27,18 +30,37 @@ const guarantees = [
     title: "Nothing auto-renews",
     detail: "Your access ends on the date shown in your dashboard. You renew only if you choose to.",
   },
-  {
-    title: "Try before you pay",
-    detail: "Three complete tests are free on any account, including a full-length mock.",
-  },
 ];
 
-// Prices are authoritative in the database; re-read them every few minutes so
-// an admin edit reaches the marketing page without a redeploy.
-export const revalidate = 300;
+/*
+  Read per request: prices live in the database, and someone who has already
+  paid must not be shown this page as though they had not.
+*/
+export const dynamic = "force-dynamic";
 
 export default async function PricingPage() {
-  const plans = await getPlans();
+  const [plans, session, seriesList] = await Promise.all([
+    getPlans(),
+    auth(),
+    getPublishedSeries(),
+  ]);
+
+  const viewer = session?.user ?? null;
+  const access = viewer
+    ? await getAccessState(viewer.id)
+    : { hasAccess: false, subscription: null };
+
+  const freeCount = seriesList.reduce((n, s) => n + s.freeTests, 0);
+  const guaranteeList =
+    freeCount > 0
+      ? [
+          ...guarantees,
+          {
+            title: "Try before you pay",
+            detail: `${freeCount} complete test${freeCount === 1 ? " is" : "s are"} free on any account.`,
+          },
+        ]
+      : guarantees;
 
   return (
     <>
@@ -51,10 +73,34 @@ export default async function PricingPage() {
       {/* Plans */}
       <Section>
         <Container>
+          {/* Already paid: say so plainly instead of selling again. */}
+          {access.subscription && (
+            <div className="mb-12 flex flex-wrap items-center gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-6">
+              <CircleCheckBig className="size-6 shrink-0 text-emerald-600" />
+              <div className="min-w-0 flex-1">
+                <p className="font-display text-base font-bold text-emerald-900">
+                  {access.subscription.planName} is already active
+                </p>
+                <p className="mt-1 text-sm text-emerald-800">
+                  Every published test is unlocked for you until{" "}
+                  {access.subscription.expiresAt.toLocaleDateString("en-IN", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                  . You do not need to buy anything below.
+                </p>
+              </div>
+              <ButtonLink href="/dashboard" size="lg">
+                Go to your tests
+              </ButtonLink>
+            </div>
+          )}
+
           <PlanGrid plans={plans} />
 
           <div className="mt-12 grid gap-5 sm:grid-cols-3">
-            {guarantees.map((g) => (
+            {guaranteeList.map((g) => (
               <div
                 key={g.title}
                 className="flex gap-3.5 rounded-2xl border border-ink-200 bg-white p-6 shadow-soft"

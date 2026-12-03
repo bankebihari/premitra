@@ -1,11 +1,22 @@
 import Link from "next/link";
-import { ArrowRight, BookOpen, Clock, Lock } from "lucide-react";
+import {
+  ArrowRight,
+  BookOpen,
+  CircleCheckBig,
+  Clock,
+  Lock,
+  Play,
+  RotateCcw,
+} from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { requireUser } from "@/lib/session";
 import { getAccessState } from "@/lib/access";
 import { getPublishedSeries } from "@/lib/series";
+import { dbConnect } from "@/lib/mongodb";
+import { Attempt } from "@/models/Attempt";
+import { Test } from "@/models/Test";
 
 export const metadata = { title: "Dashboard" };
 export const dynamic = "force-dynamic";
@@ -15,16 +26,41 @@ export default async function DashboardPage() {
   const access = await getAccessState(user.id);
 
   /*
-    Every published series, not a hardcoded one. The figures below are what
-    a subscription actually unlocks, so they have to be counted from the
-    tests that exist.
+    Every published series, not a hardcoded one. The figures below are what a
+    subscription actually unlocks, so they are counted from the tests that
+    exist rather than written into the copy.
   */
   const seriesList = await getPublishedSeries();
   const totalTests = seriesList.reduce((n, s) => n + s.totalTests, 0);
-  const freeTests = seriesList.flatMap((s) =>
-    s.sections.flatMap((sec) => sec.tests.filter((t) => t.free)),
+  const freeCount = seriesList.reduce((n, s) => n + s.freeTests, 0);
+  const paidTests = totalTests - freeCount;
+
+  const isAdmin = user.role === "ADMIN";
+  const unlockedAll = isAdmin || access.hasAccess;
+
+  await dbConnect();
+  const attempts = await Attempt.find({ userId: user.id })
+    .sort({ createdAt: -1 })
+    .limit(20)
+    .lean();
+
+  // One lookup for the titles, rather than one query per row.
+  const testTitles = new Map(
+    (
+      await Test.find({ _id: { $in: attempts.map((a) => a.testId) } })
+        .select("title")
+        .lean()
+    ).map((t) => [String(t._id), t.title]),
   );
-  const paidTests = totalTests - freeTests.length;
+
+  // Tests the viewer can open right now, flattened across every series.
+  const openable = seriesList.flatMap((series) =>
+    series.sections.flatMap((section) =>
+      section.tests
+        .filter((t) => (unlockedAll || t.free) && t.questions > 0)
+        .map((t) => ({ ...t, seriesTitle: series.title })),
+    ),
+  );
 
   return (
     <Container className="py-12 sm:py-16">
@@ -58,31 +94,51 @@ export default async function DashboardPage() {
                 ? `${access.subscription.planName} is active. All ${totalTests} test${totalTests === 1 ? "" : "s"} are unlocked until ${access.subscription.expiresAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}.`
                 : access.pendingRequest
                   ? `We have your payment request for ${access.pendingRequest.planName}. Your tests unlock as soon as we verify it.`
-                  : `You are on a free account. ${freeTests.length} test${freeTests.length === 1 ? "" : "s"} ${freeTests.length === 1 ? "is" : "are"} open to you now; the remaining ${paidTests} unlock once a plan is approved.`}
+                  : `You are on a free account. ${freeCount} test${freeCount === 1 ? "" : "s"} ${freeCount === 1 ? "is" : "are"} open to you now; the remaining ${paidTests} unlock once a plan is approved.`}
             </p>
           </div>
-          <ButtonLink
-            href={access.subscription || access.pendingRequest ? "/subscription" : "/pricing"}
-            size="lg"
-          >
-            {access.subscription || access.pendingRequest ? "View subscription" : "See plans"}
-            <ArrowRight className="size-4" />
-          </ButtonLink>
+          {/* Someone who has already paid is not shown a link to pay again. */}
+          {access.subscription || access.pendingRequest ? (
+            <ButtonLink href="/subscription" size="lg">
+              View subscription
+              <ArrowRight className="size-4" />
+            </ButtonLink>
+          ) : (
+            <ButtonLink href="/pricing" size="lg">
+              See plans
+              <ArrowRight className="size-4" />
+            </ButtonLink>
+          )}
         </div>
       </div>
 
-      {/* Free tests */}
+      {/* Tests they can start */}
       <section className="mt-10">
         <h2 className="font-display text-lg font-bold text-ink-900">
-          Free tests available to you
+          {unlockedAll ? "Your tests" : "Tests available to you"}
         </h2>
-        {freeTests.length === 0 ? (
-          <p className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-8 text-center text-sm text-ink-500">
-            No free tests are published at the moment.
-          </p>
+
+        {openable.length === 0 ? (
+          <div className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-10 text-center">
+            <p className="font-semibold text-ink-700">
+              {totalTests === 0
+                ? "No tests have been published yet"
+                : "No tests are open to you yet"}
+            </p>
+            <p className="mx-auto mt-1 max-w-md text-sm text-ink-500">
+              {totalTests === 0
+                ? "They will appear here as soon as a series goes live."
+                : "Tests unlock once your subscription is approved."}
+            </p>
+            {totalTests > 0 && !access.subscription && !access.pendingRequest && (
+              <ButtonLink href="/pricing" size="lg" className="mt-5">
+                See plans
+              </ButtonLink>
+            )}
+          </div>
         ) : (
           <ul className="mt-4 divide-y divide-ink-200 overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-soft">
-            {freeTests.map((test) => (
+            {openable.map((test) => (
               <li key={test.id} className="flex flex-wrap items-center gap-4 px-6 py-4">
                 <BookOpen className="size-5 shrink-0 text-brand-600" />
                 <div className="min-w-0 flex-1">
@@ -92,37 +148,92 @@ export default async function DashboardPage() {
                     {test.questions} questions · {test.minutes} minutes
                   </p>
                 </div>
-                <Badge tone="accent">Free</Badge>
+                {test.free && <Badge tone="accent">Free</Badge>}
+                <ButtonLink href={`/test/${test.id}`} size="sm">
+                  <Play className="size-3.5" />
+                  Start
+                </ButtonLink>
               </li>
             ))}
           </ul>
         )}
 
-        {/*
-          Honest about state: the quiz engine is Phase 5, so there is nothing to
-          click into yet. Better to say so than to ship a dead button.
-        */}
-        <p className="mt-4 flex items-center gap-2 text-sm text-ink-500">
-          <Lock className="size-4" />
-          The test player is being built next — these will become clickable then.
-        </p>
+        {!unlockedAll && paidTests > 0 && (
+          <p className="mt-4 flex items-center gap-2 text-sm text-ink-500">
+            <Lock className="size-4" />
+            {paidTests} more test{paidTests === 1 ? "" : "s"} unlock with a subscription.
+          </p>
+        )}
+        {unlockedAll && openable.length > 0 && (
+          <p className="mt-4 flex items-center gap-2 text-sm text-emerald-700">
+            <CircleCheckBig className="size-4" />
+            {isAdmin
+              ? "Admin access — every published test is open to you."
+              : "Every published test is unlocked on your plan."}
+          </p>
+        )}
       </section>
 
+      {/* Attempt history */}
       <section className="mt-10">
         <h2 className="font-display text-lg font-bold text-ink-900">Attempt history</h2>
-        <div className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-10 text-center">
-          <p className="font-semibold text-ink-700">No attempts yet</p>
-          <p className="mt-1 text-sm text-ink-500">
-            Your scores and subject-wise analysis will appear here once you take
-            your first test.
-          </p>
-          <Link
-            href="/series"
-            className="mt-4 inline-block text-sm font-semibold text-brand-700 underline underline-offset-4"
-          >
-            Browse the series
-          </Link>
-        </div>
+
+        {attempts.length === 0 ? (
+          <div className="mt-4 rounded-3xl border border-dashed border-ink-300 bg-white p-10 text-center">
+            <p className="font-semibold text-ink-700">No attempts yet</p>
+            <p className="mt-1 text-sm text-ink-500">
+              Your scores and subject-wise analysis will appear here once you take
+              your first test.
+            </p>
+            <Link
+              href="/series"
+              className="mt-4 inline-block text-sm font-semibold text-brand-700 underline underline-offset-4"
+            >
+              Browse the series
+            </Link>
+          </div>
+        ) : (
+          <ul className="mt-4 divide-y divide-ink-200 overflow-hidden rounded-3xl border border-ink-200 bg-white shadow-soft">
+            {attempts.map((attempt) => {
+              const done = attempt.status === "SUBMITTED";
+              return (
+                <li
+                  key={String(attempt._id)}
+                  className="flex flex-wrap items-center gap-4 px-6 py-4"
+                >
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold text-ink-900">
+                      {testTitles.get(String(attempt.testId)) ?? "Test"}
+                    </p>
+                    <p className="mt-0.5 text-sm text-ink-500">
+                      {done
+                        ? `${attempt.score}/${attempt.totalMarks} · ${attempt.percentage}% · ${attempt.correctCount} correct, ${attempt.wrongCount} wrong`
+                        : "In progress"}
+                      {attempt.submittedAt &&
+                        ` · ${attempt.submittedAt.toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}`}
+                    </p>
+                  </div>
+
+                  {done ? (
+                    <ButtonLink
+                      href={`/result/${String(attempt._id)}`}
+                      size="sm"
+                      variant="white"
+                      className="border border-ink-200"
+                    >
+                      View result
+                    </ButtonLink>
+                  ) : (
+                    <ButtonLink href={`/test/${String(attempt.testId)}`} size="sm">
+                      <RotateCcw className="size-3.5" />
+                      Resume
+                    </ButtonLink>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </section>
     </Container>
   );
