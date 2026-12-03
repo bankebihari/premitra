@@ -40,12 +40,22 @@ async function main() {
     `\n${extraction.questionsFound} question(s), ${extraction.answersFound} with an answer\n`,
   );
 
+  if (extraction.hindiLooksBroken) {
+    console.log(
+      "! The Hindi in this PDF is mis-encoded: its font map is wrong, so the\n" +
+        "  text layer holds scrambled letters. It cannot be repaired here — the\n" +
+        "  paper needs re-exporting with a Unicode font, or OCR.\n",
+    );
+  }
+
   extraction.rows.forEach((row, i) => {
     const correct = Number(row.correct);
     console.log(`${i + 1}. ${row.question}`);
     if (row.questionhi) console.log(`   ${row.questionhi}`);
     [row.option1, row.option2, row.option3, row.option4].forEach((option, n) => {
+      const hi = row[`option${n + 1}hi`];
       console.log(`   ${n + 1 === correct ? "✓" : " "} ${String.fromCharCode(97 + n)}) ${option}`);
+      if (hi) console.log(`        ${hi}`);
     });
     if (!correct) console.log("     (no answer found — an admin must mark this one)");
     if (row.explanation) console.log(`   ↳ ${row.explanation}`);

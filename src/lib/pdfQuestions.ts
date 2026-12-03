@@ -66,13 +66,95 @@ export type PdfExtraction = {
   answersFound: number;
   /** Set when nothing usable came out, with a reason worth showing a human. */
   fatal?: string;
+  /** The PDF's Hindi came out scrambled and cannot be repaired. */
+  hindiLooksBroken?: boolean;
 };
 
-function isHindi(line: string) {
+/** How much of a line's lettering is Devanagari, ignoring digits and marks. */
+function devanagariShare(line: string) {
   const letters = [...line].filter((c) => /\p{L}/u.test(c));
-  if (letters.length === 0) return false;
-  const dev = letters.filter((c) => DEVANAGARI.test(c)).length;
-  return dev / letters.length > 0.3;
+  if (letters.length === 0) return null;
+  return letters.filter((c) => DEVANAGARI.test(c)).length / letters.length;
+}
+
+/**
+ * Separates the English and Hindi halves of a stem, keeping line order.
+ *
+ * A bilingual paper does not always alternate neatly. A line like
+ * "1. Socialist (समाजवादी) 2. Secular (पंथनिरपेक्ष)" belongs to both versions
+ * of the question, and sending it to whichever script happens to win the
+ * character count tears the list in half: the English reader loses items 1
+ * and 2, the Hindi reader loses 3 and 4. Such a line is kept by both.
+ */
+function splitStemByScript(stem: string[]) {
+  const english: string[] = [];
+  const hindi: string[] = [];
+
+  for (const line of stem) {
+    const share = devanagariShare(line);
+    if (share === null || (share > 0.15 && share < 0.6)) {
+      english.push(line);
+      hindi.push(line);
+    } else if (share >= 0.6) {
+      hindi.push(line);
+    } else {
+      english.push(line);
+    }
+  }
+
+  const en = english.join(" ").trim();
+  const hi = hindi.join(" ").trim();
+  // A paper written entirely in mixed lines would otherwise store the same
+  // text twice and show it twice on the page.
+  return { english: en, hindi: hi === en ? "" : hi };
+}
+
+/**
+ * Splits "22 January 1947 / 22 जनवरी 1947" into its two halves.
+ *
+ * Returns null unless one side is plainly English and the other plainly
+ * Hindi, so an option that merely contains a slash is left alone.
+ */
+function splitBilingualOption(text: string): [string, string] | null {
+  const parts = text.split(/\s+[/|]\s+/);
+  if (parts.length < 2) return null;
+
+  for (let i = 1; i < parts.length; i += 1) {
+    const left = parts.slice(0, i).join(" / ").trim();
+    const right = parts.slice(i).join(" / ").trim();
+    if (left && right && !DEVANAGARI.test(left) && DEVANAGARI.test(right)) {
+      return [left, right];
+    }
+  }
+  return null;
+}
+
+/** A vowel sign, which in real Devanagari always hangs off a consonant. */
+const VOWEL_SIGN = /[ा-ौॢॣ]/;
+/** Consonants, plus the nukta and virama that may sit between one and a sign. */
+const CONSONANT = /[क-हक़-य़़्]/;
+
+/**
+ * Counts vowel signs that cannot belong where they are.
+ *
+ * Some exam PDFs carry a font whose character map is wrong, and their Hindi
+ * extracts as "22 िनिरी 1947" where the paper reads "22 जनवरी 1947". It is
+ * worth detecting because it cannot be repaired: ज, व and ख all collapse onto
+ * the same wrong character, so the original letters are simply gone. The
+ * giveaway is a matra attached to a space, a digit or another matra.
+ */
+export function countStrayVowelSigns(text: string) {
+  const chars = [...text];
+  let total = 0;
+  let stray = 0;
+
+  for (let i = 0; i < chars.length; i += 1) {
+    if (!VOWEL_SIGN.test(chars[i])) continue;
+    total += 1;
+    if (!CONSONANT.test(chars[i - 1] ?? "")) stray += 1;
+  }
+
+  return { total, stray };
 }
 
 /** Normalises "b", "B" or "2" to the 1-based option number the importer wants. */
@@ -431,8 +513,7 @@ export function parseQuestionsFromText(
     const { stem, options, inlineAnswer } = read;
     if (!LETTERS.every((l) => (options[l] ?? "").length > 0) || stem.length === 0) continue;
 
-    const english = stem.filter((l) => !isHindi(l)).join(" ").trim();
-    const hindi = stem.filter((l) => isHindi(l)).join(" ").trim();
+    const { english, hindi } = splitStemByScript(stem);
 
     const solution = explained.get(block.number);
     const correct = toCorrectValue(
@@ -440,13 +521,25 @@ export function parseQuestionsFromText(
     );
     if (correct) answersFound += 1;
 
+    /*
+      Options are only pulled apart when all four split the same way. A
+      half-separated set would line up the English of one choice with the
+      Hindi of another, which is worse than leaving them joined.
+    */
+    const halves = LETTERS.map((l) => splitBilingualOption(options[l] ?? ""));
+    const bilingual = halves.every((h): h is [string, string] => h !== null);
+
     rows.push({
       question: english || hindi,
       questionhi: english ? hindi : "",
-      option1: options.a,
-      option2: options.b,
-      option3: options.c,
-      option4: options.d,
+      option1: bilingual ? halves[0][0] : options.a,
+      option2: bilingual ? halves[1][0] : options.b,
+      option3: bilingual ? halves[2][0] : options.c,
+      option4: bilingual ? halves[3][0] : options.d,
+      option1hi: bilingual ? halves[0][1] : "",
+      option2hi: bilingual ? halves[1][1] : "",
+      option3hi: bilingual ? halves[2][1] : "",
+      option4hi: bilingual ? halves[3][1] : "",
       correct,
       explanation: solution?.text ?? "",
       subject: defaults.subject ?? "",
@@ -467,7 +560,34 @@ export function parseQuestionsFromText(
     };
   }
 
-  return { rows, questionsFound: rows.length, answersFound };
+  return {
+    rows,
+    questionsFound: rows.length,
+    answersFound,
+    hindiLooksBroken: hindiLooksBroken(rows),
+  };
+}
+
+/**
+ * True when the Hindi in these rows is mis-encoded rather than merely odd.
+ *
+ * One stray matra is a typo in the paper; a tenth of them means the PDF's
+ * font map is wrong and every Hindi word in the file is scrambled.
+ */
+function hindiLooksBroken(rows: Record<string, unknown>[]) {
+  let total = 0;
+  let stray = 0;
+
+  for (const row of rows) {
+    for (const value of Object.values(row)) {
+      if (typeof value !== "string") continue;
+      const counted = countStrayVowelSigns(value);
+      total += counted.total;
+      stray += counted.stray;
+    }
+  }
+
+  return total >= 20 && stray / total > 0.1;
 }
 
 /** Everything from the first "answer key"-ish marker onwards, or nothing. */

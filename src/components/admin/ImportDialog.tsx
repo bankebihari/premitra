@@ -9,6 +9,8 @@ type Preview = {
   totalRows: number;
   validCount: number;
   errorCount: number;
+  warnings?: string[];
+  hindiLooksBroken?: boolean;
   sample: { text: string; options: string[]; correctIndex: number; subject: string }[];
   errors: { row: number; message: string }[];
 };
@@ -29,6 +31,12 @@ export function ImportDialog({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [replace, setReplace] = useState(false);
+  /*
+    Scrambled Hindi defaults to being left out: a student reading nonsense is
+    worse served than one reading the English only, and the admin can turn it
+    back on if they would rather keep it and clean it up later.
+  */
+  const [dropHindi, setDropHindi] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<{ imported: number; skipped: number } | null>(null);
@@ -43,6 +51,7 @@ export function ImportDialog({
     fd.set("testId", testId);
     fd.set("mode", mode);
     fd.set("replace", String(replace));
+    fd.set("dropHindi", String(dropHindi));
     fd.set("file", file);
 
     const res = await fetch("/api/admin/questions/import", { method: "POST", body: fd });
@@ -228,6 +237,31 @@ export function ImportDialog({
                           </li>
                         ))}
                       </ul>
+                    </div>
+                  )}
+
+                  {preview.hindiLooksBroken && (
+                    <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4">
+                      <p className="flex items-center gap-2 text-sm font-bold text-amber-900">
+                        <AlertTriangle className="size-4" />
+                        The Hindi in this PDF cannot be read
+                      </p>
+                      <p className="mt-1.5 text-sm text-amber-800">
+                        Its text layer is mis-encoded, so Hindi words come out
+                        scrambled — &ldquo;22 िनिरी&rdquo; where the paper reads
+                        &ldquo;22 जनवरी&rdquo;. This cannot be repaired during import:
+                        several letters collapse onto the same wrong one, so the
+                        originals are gone. The English is unaffected. To get the
+                        Hindi, re-export the paper with a Unicode font.
+                      </p>
+                      <div className="mt-3">
+                        <Toggle
+                          label="Leave the Hindi out"
+                          description="On: only the English is imported. Off: the scrambled Hindi is stored as it is, and students will see it."
+                          checked={dropHindi}
+                          onChange={setDropHindi}
+                        />
+                      </div>
                     </div>
                   )}
 

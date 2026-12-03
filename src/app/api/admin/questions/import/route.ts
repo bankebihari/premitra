@@ -47,6 +47,7 @@ export async function POST(request: Request) {
   const testId = String(form.get("testId") ?? "");
   const mode = String(form.get("mode") ?? "preview");
   const replace = String(form.get("replace") ?? "") === "true";
+  const dropHindi = String(form.get("dropHindi") ?? "") === "true";
   const file = form.get("file");
 
   if (!mongoose.Types.ObjectId.isValid(testId)) {
@@ -64,6 +65,7 @@ export async function POST(request: Request) {
   const parsed = await parseQuestionFile(
     file,
     new Set(subjectOptions.map((o) => o.id)),
+    { dropHindi },
   );
   if ("fatal" in parsed) {
     return NextResponse.json({ error: parsed.fatal }, { status: 422 });
@@ -77,6 +79,8 @@ export async function POST(request: Request) {
       validCount: parsed.questions.length,
       needsAnswer: parsed.needsAnswer,
       errorCount: parsed.errors.length,
+      warnings: parsed.warnings,
+      hindiLooksBroken: parsed.hindiLooksBroken,
       // Enough to eyeball the column mapping without shipping the whole file back.
       sample: parsed.questions.slice(0, 5),
       errors: parsed.errors.slice(0, 50),
@@ -129,6 +133,7 @@ export async function POST(request: Request) {
       mode: "commit",
       imported: docs.length,
       skipped: parsed.errors.length,
+      warnings: parsed.warnings,
       needsAnswer: parsed.needsAnswer,
       questionCount: count,
     });

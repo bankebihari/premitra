@@ -23,6 +23,10 @@ export type ParseResult = {
   totalRows: number;
   /** How many parsed questions still need an answer marked. */
   needsAnswer: number;
+  /** Things worth telling the admin that do not make a row invalid. */
+  warnings: string[];
+  /** The source's Hindi is scrambled; the admin chooses what to do about it. */
+  hindiLooksBroken: boolean;
 };
 
 export const TEMPLATE_HEADERS = [
@@ -52,6 +56,45 @@ export type ImportOptions = {
   validSubjectIds?: Set<string>;
   allowMissingAnswer?: boolean;
 };
+
+/**
+ * Removes Devanagari from a line of otherwise English text.
+ *
+ * Bilingual papers gloss their English inline — "1. Socialist (समाजवादी)" —
+ * so dropping the Hindi column alone would leave the gloss behind in the
+ * middle of the English question.
+ */
+function stripDevanagari(text: string) {
+  return (
+    text
+      // A bracketed gloss with nothing but Hindi inside it.
+      .replace(/[(（][^()（）]*[)）]/g, (m) =>
+        /[\u0900-\u097F]/.test(m) && !/[A-Za-z]/.test(m) ? "" : m,
+      )
+      // The far half of "English / हिंदी".
+      .replace(/\s*[/|]\s*[^A-Za-z]*[\u0900-\u097F][^A-Za-z]*$/, "")
+      // Anything else still written in Devanagari.
+      .replace(/[\u0900-\u097F]+/g, "")
+      .replace(/\s{2,}/g, " ")
+      .replace(/\s+([,.;:?!])/g, "$1")
+      .trim()
+  );
+}
+
+/** Strips the Hindi from every question, keeping the English intact. */
+function withoutHindi(result: ParseResult): ParseResult {
+  return {
+    ...result,
+    questions: result.questions.map((q) => ({
+      ...q,
+      text: stripDevanagari(q.text),
+      textHi: "",
+      options: q.options.map(stripDevanagari),
+      optionsHi: [],
+      explanation: stripDevanagari(q.explanation),
+    })),
+  };
+}
 
 /**
  * Header matching is deliberately loose. Real spreadsheets arrive with
@@ -253,12 +296,15 @@ function collect(
     errors,
     totalRows: questions.length + errors.length,
     needsAnswer: questions.filter((q) => q.correctIndex === null).length,
+    warnings: [],
+    hindiLooksBroken: false,
   };
 }
 
 export async function parseQuestionFile(
   file: File,
   validSubjectIds?: Set<string>,
+  options: { dropHindi?: boolean } = {},
 ): Promise<ParseResult | { fatal: string }> {
   const name = file.name.toLowerCase();
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -316,15 +362,30 @@ export async function parseQuestionFile(
       const extracted = await parseQuestionsFromPdf(buffer);
       if (extracted.fatal) return { fatal: extracted.fatal };
 
-      const result = collect(extracted.rows, true, validSubjectIds);
-      if ("fatal" in result) return result;
-
       /*
         A paper whose answers live in a separate key (or behind a QR code)
         still imports: the questions arrive as drafts and an admin marks the
         answers afterwards. The test stays unpublishable until they do.
       */
-      return result;
+      const result = collect(extracted.rows, true, validSubjectIds);
+
+      if (!extracted.hindiLooksBroken) return result;
+
+      /*
+        Scrambled Hindi is offered up rather than quietly stored. Keeping it
+        puts nonsense in front of every Hindi-reading student; dropping it
+        without saying so loses content the admin believes they imported.
+      */
+      return {
+        ...(options.dropHindi ? withoutHindi(result) : result),
+        hindiLooksBroken: true,
+        warnings: [
+          options.dropHindi
+            ? "The Hindi in this PDF is scrambled, so it is being left out and " +
+              "only the English will be imported."
+            : "The Hindi in this PDF is scrambled and will be imported as it is.",
+        ],
+      };
     }
 
     return { fatal: "Upload a .csv, .xlsx or .pdf file." };
