@@ -86,6 +86,34 @@ export async function getTodaysQuiz() {
   }
 }
 
+/**
+ * Whether there is a quiz to be had today, without building one.
+ *
+ * The dashboard asks this on every view, so it stays a lookup and an
+ * existence check: getTodaysQuiz() writes, and a page render is no place for
+ * that. The answer is the same condition getTodaysQuiz() uses to pick its
+ * questions, so the button cannot promise a quiz the opener would refuse.
+ */
+export async function isDailyQuizReady(): Promise<boolean> {
+  await dbConnect();
+
+  const existing = await DailyQuiz.findOne({ day: indiaDay() })
+    .select("questionIds")
+    .lean();
+  if (existing) return existing.questionIds.length > 0;
+
+  const published = await Series.find({ isPublished: true }).select("_id").lean();
+  if (published.length === 0) return false;
+
+  // An unanswered question cannot be marked, so it is no use in a quiz.
+  const usable = await Question.exists({
+    seriesId: { $in: published.map((s) => s._id) },
+    correctIndex: { $ne: null },
+  });
+
+  return Boolean(usable);
+}
+
 export type StreakState = {
   current: number;
   longest: number;

@@ -53,7 +53,7 @@ export function AuthShell({
             <span className="text-gradient">the real exam day</span>
           </h2>
           <p className="mt-4 max-w-md text-base leading-relaxed text-ink-300">
-            {site.description}
+            {site.blurb}
           </p>
 
           <ul className="mt-9 space-y-3.5">

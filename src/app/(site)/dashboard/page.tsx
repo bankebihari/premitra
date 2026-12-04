@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { DailyQuizCard } from "@/components/study/DailyQuizCard";
-import { DAILY_SIZE, getStreak } from "@/lib/daily";
+import { DAILY_SIZE, getStreak, isDailyQuizReady } from "@/lib/daily";
 import { Badge } from "@/components/ui/Badge";
 import { ButtonLink } from "@/components/ui/Button";
 import { requireUser } from "@/lib/session";
@@ -63,7 +63,12 @@ export default async function DashboardPage() {
     ).map((t) => [String(t._id), t.title]),
   );
 
-  const streak = await getStreak(user.id);
+  // Asked together: the card needs both before it can be drawn, and neither
+  // depends on the other.
+  const [streak, quizReady] = await Promise.all([
+    getStreak(user.id),
+    isDailyQuizReady(),
+  ]);
 
   // Tests the viewer can open right now, flattened across every series.
   const openable = seriesList.flatMap((series) =>
@@ -102,6 +107,7 @@ export default async function DashboardPage() {
           doneToday={streak.doneToday}
           todayAttemptId={streak.todayAttemptId}
           size={DAILY_SIZE}
+          ready={quizReady}
         />
       </div>
 

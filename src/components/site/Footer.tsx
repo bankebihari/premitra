@@ -19,7 +19,7 @@ export function Footer() {
               </span>
             </div>
             <p className="mt-4 max-w-sm text-sm leading-relaxed text-ink-400">
-              {site.description}
+              {site.blurb}
             </p>
 
             <ul className="mt-6 space-y-2.5 text-sm">

@@ -9,6 +9,14 @@ export const site = {
   tagline: "BPSC TRE 4.0 Computer Science Teacher test series",
   description:
     "MCQ test series for BPSC TRE 4.0 Computer Science Teacher. Built on the real question distribution from TRE 1.0, 2.0 and 3.0 — timed mocks in the full 150-question pattern, with a written solution behind every answer.",
+  /*
+    What the site says about itself on the page, as opposed to the search
+    description above. It names no exam: the footer and the sign-in panel sit
+    on every page, and a line about one exam dates the whole site the day a
+    second series is added.
+  */
+  blurb:
+    "MCQ test series built on the real exam pattern — timed mocks, instant scoring, and a written solution behind every answer.",
 
   // country code + number, digits only (no +, no spaces)
   whatsappNumber: "916200957173",

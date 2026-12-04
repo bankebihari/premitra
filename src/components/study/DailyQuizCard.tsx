@@ -18,12 +18,15 @@ export function DailyQuizCard({
   doneToday,
   todayAttemptId,
   size,
+  ready,
 }: {
   current: number;
   longest: number;
   doneToday: boolean;
   todayAttemptId: string | null;
   size: number;
+  /** False when nothing is published to build today's set from. */
+  ready: boolean;
 }) {
   const router = useRouter();
   const [starting, setStarting] = useState(false);
@@ -62,7 +65,9 @@ export function DailyQuizCard({
         <p className="mt-2 font-display text-xl font-extrabold">
           {doneToday
             ? "Done for today"
-            : `${size} questions, two minutes`}
+            : ready
+              ? `${size} questions, two minutes`
+              : "No quiz today"}
         </p>
 
         <p className="mt-1 text-sm leading-relaxed text-white/70">
@@ -70,9 +75,13 @@ export function DailyQuizCard({
             ? current > 1
               ? `${current} days in a row. Come back tomorrow to keep it going.`
               : "Come back tomorrow to start a streak."
-            : current > 0
-              ? `You are ${current} day${current === 1 ? "" : "s"} in. Keep it alive.`
-              : "A short set drawn from the whole syllabus. Builds the habit."}
+            : !ready
+              ? // Said before the tap rather than after it: a button that
+                // always fails is worse than one that is plainly not ready.
+                "Today's set has not been published yet. Check back a little later."
+              : current > 0
+                ? `You are ${current} day${current === 1 ? "" : "s"} in. Keep it alive.`
+                : "A short set drawn from the whole syllabus. Builds the habit."}
         </p>
 
         {error && <p className="mt-2 text-sm font-medium text-rose-300">{error}</p>}
@@ -105,7 +114,13 @@ export function DailyQuizCard({
           See how you did
         </ButtonLink>
       ) : (
-        <Button variant="white" size="lg" onClick={start} disabled={starting}>
+        <Button
+          variant="white"
+          size="lg"
+          onClick={start}
+          disabled={starting || !ready}
+          title={ready ? undefined : "Today's quiz has not been published yet."}
+        >
           {starting && <Loader2 className="size-4 animate-spin" />}
           {starting ? "Opening…" : "Start today's quiz"}
         </Button>
