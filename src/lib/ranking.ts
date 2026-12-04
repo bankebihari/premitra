@@ -185,6 +185,104 @@ export async function getLeaderboard(
   };
 }
 
+export type OverallRow = {
+  rank: number;
+  userId: string;
+  name: string;
+  /** Marks from their best attempt at each test, added together. */
+  score: number;
+  /** How many different tests those marks came from. */
+  tests: number;
+  timeSec: number;
+  isViewer: boolean;
+};
+
+/**
+ * The board across every test, rather than within one.
+ *
+ * Ranked on marks added up over each student's best attempt at each test, so
+ * the way to climb is to sit more tests and to sit them better — the two
+ * things the site exists to get people doing. An average would say the
+ * opposite: it would reward taking one test well and never risking a second.
+ *
+ * Only tests count. Daily quizzes and practice sets carry no test id and are
+ * deliberately left out: they are for learning, not for competing, and
+ * counting them would turn the board into a measure of who clicks most.
+ */
+export async function getOverallLeaderboard(
+  viewerId: string,
+  limit = 20,
+): Promise<{ entries: OverallRow[]; viewer: OverallRow | null; total: number }> {
+  await dbConnect();
+
+  const rows = await Attempt.aggregate<{
+    userId: string;
+    score: number;
+    tests: number;
+    timeSec: number;
+  }>([
+    { $match: { status: "SUBMITTED", mode: "TEST", testId: { $ne: null } } },
+    // Sorted before the first grouping so $first is the best attempt, the
+    // same rule the per-test board uses.
+    { $sort: { score: -1, totalTimeSec: 1 } },
+    {
+      $group: {
+        _id: { user: "$userId", test: "$testId" },
+        score: { $first: "$score" },
+        timeSec: { $first: "$totalTimeSec" },
+      },
+    },
+    {
+      $group: {
+        _id: "$_id.user",
+        score: { $sum: "$score" },
+        tests: { $sum: 1 },
+        timeSec: { $sum: "$timeSec" },
+      },
+    },
+    { $project: { _id: 0, userId: { $toString: "$_id" }, score: 1, tests: 1, timeSec: 1 } },
+    { $sort: { score: -1, timeSec: 1 } },
+  ]);
+
+  // Standard competition ranking, as on the per-test board: equal totals share
+  // a place and the next one skips.
+  const ranked = rows.map((row) => ({
+    ...row,
+    rank: rows.filter((o) => o.score > row.score).length + 1,
+  }));
+
+  const top = ranked.slice(0, limit);
+  const viewerRow = ranked.find((r) => r.userId === viewerId) ?? null;
+
+  const needed = new Set(top.map((r) => r.userId));
+  if (viewerRow) needed.add(viewerRow.userId);
+
+  const users = await User.find({
+    _id: { $in: [...needed].map((v) => new mongoose.Types.ObjectId(v)) },
+  })
+    .select("name")
+    .lean();
+
+  const nameById = new Map(users.map((u) => [String(u._id), u.name]));
+
+  const toRow = (r: (typeof ranked)[number]): OverallRow => ({
+    rank: r.rank,
+    userId: r.userId,
+    name: nameById.get(r.userId) ?? "A student",
+    score: r.score,
+    tests: r.tests,
+    timeSec: r.timeSec,
+    isViewer: r.userId === viewerId,
+  });
+
+  return {
+    entries: top.map(toRow),
+    viewer:
+      viewerRow && !top.some((r) => r.userId === viewerId) ? toRow(viewerRow) : null,
+    total: ranked.length,
+  };
+}
+
 /** mm:ss for a duration, or h:mm:ss once it passes an hour. */
 export function formatDuration(totalSeconds: number) {
   const s = Math.max(0, Math.round(totalSeconds));

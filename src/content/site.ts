@@ -37,8 +37,11 @@ export function whatsappLink(message: string) {
 
 export const mainNav = [
   { label: "Test Series", href: "/series" },
-  { label: "Syllabus", href: "/syllabus" },
-  { label: "Exam Pattern", href: "/exam-pattern" },
+  /*
+    Syllabus and Exam Pattern are reachable from the footer rather than the
+    top bar: six items crowded the header, and neither is what a visitor is
+    looking for on the way in.
+  */
   { label: "What You Get", href: "/what-you-get" },
   { label: "Pricing", href: "/pricing" },
   { label: "FAQ", href: "/faq" },

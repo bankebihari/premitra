@@ -3,13 +3,14 @@ import {
   ArrowRight,
   BookOpen,
   BookmarkCheck,
-  Dumbbell,
   CircleCheckBig,
   Clock,
+  Dumbbell,
   LineChart,
   Lock,
   Play,
   RotateCcw,
+  Trophy,
 } from "lucide-react";
 import { Container } from "@/components/ui/Container";
 import { DailyQuizCard } from "@/components/study/DailyQuizCard";
@@ -112,11 +113,12 @@ export default async function DashboardPage() {
       </div>
 
       {/* Quick ways in to the study tools. */}
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+      <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { href: "/practice", label: "Practice a subject", icon: Dumbbell },
           { href: "/saved", label: "Saved questions", icon: BookmarkCheck },
           { href: "/performance", label: "Your performance", icon: LineChart },
+          { href: "/rank", label: "Your rank", icon: Trophy },
         ].map((item) => (
           <Link
             key={item.href}
